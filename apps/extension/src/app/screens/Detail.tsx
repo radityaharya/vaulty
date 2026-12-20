@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, Star } from 'lucide-react';
 import { Button } from '@vaulty/ui/primitives/button';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
@@ -25,7 +24,7 @@ function Body({ c }: { c: CipherView }) {
   const fullName = id ? [id.title, id.firstName, id.middleName, id.lastName].filter(Boolean).join(' ') : '';
   const address = id ? [id.address1, id.address2, id.address3, [id.postalCode, id.city].filter(Boolean).join(' '), id.state, id.country].filter(Boolean).join('\n') : '';
   return (
-    <div className="flex flex-col gap-2.5 p-3">
+    <div className="flex flex-col gap-3 px-4 pt-2 pb-4">
       {c.type === CipherType.Login && l && (
         <Section>
           <Field label="Username" value={l.username} />
@@ -73,32 +72,28 @@ function Body({ c }: { c: CipherView }) {
   );
 }
 
-export function Detail({ id }: { id: string }) {
-  const nav = useNavigate();
+export function DetailPane({ id, onBack }: { id: string; onBack?: () => void }) {
   const q = useQuery(cipherQ(id));
   const list = useQuery(listQ);
   const folder = list.data?.folders.find((f) => f.id === q.data?.folderId)?.name;
-  const back = () => nav({ to: '/' });
   return (
     <div className="flex h-full flex-col">
-      <header className="border-border flex h-12 shrink-0 items-center gap-2 border-b px-2">
-        <Button variant="ghost" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>
+      <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
+        {onBack && <Button variant="ghost" size="icon" aria-label="Back" className="-ml-2" onClick={onBack}><ArrowLeft /></Button>}
         {q.data ? (
           <>
-            <ItemIcon type={q.data.type} name={q.data.name} size={28} />
+            <ItemIcon type={q.data.type} name={q.data.name} size={44} />
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-[13px] leading-tight font-semibold">{q.data.name}</h2>
-              <div className="text-muted-foreground flex items-center gap-1.5 text-[11px]">
-                {typeLabel(q.data.type)}{folder && <> · {folder}</>}
-              </div>
+              <h2 className="truncate text-base leading-tight font-semibold tracking-tight">{q.data.name}</h2>
+              <div className="text-muted-foreground mt-0.5 text-xs">{typeLabel(q.data.type)}{folder && <> · {folder}</>}</div>
             </div>
-            {q.data.favorite && <Star size={14} className="fill-warning text-warning mr-1" aria-label="Favorite" />}
+            {q.data.favorite && <Star size={14} className="fill-warning text-warning" aria-label="Favorite" />}
             {q.data.deletedDate && <Badge variant="destructive">In trash</Badge>}
           </>
-        ) : <Skeleton className="h-7 w-40" />}
+        ) : <><Skeleton className="size-11 rounded-lg" /><div className="space-y-2"><Skeleton className="h-4 w-36" /><Skeleton className="h-3 w-20" /></div></>}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {q.isPending && <div className="flex flex-col gap-2 p-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 rounded-xl" />)}</div>}
+        {q.isPending && <div className="flex flex-col gap-2 p-4"><Skeleton className="h-40 rounded-xl" /></div>}
         {q.isError && <p role="alert" className="text-destructive p-4 text-sm">{q.error.message}</p>}
         {q.data && <Body c={q.data} />}
       </div>

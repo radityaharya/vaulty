@@ -8,15 +8,14 @@ import { useTheme } from './lib/theme';
 import { Toaster } from './components/toast';
 import { Login } from './screens/Login';
 import { Unlock } from './screens/Unlock';
-import { VaultList } from './screens/VaultList';
-import { Detail } from './screens/Detail';
+import { Vault } from './screens/Vault';
 
 const root = createRootRoute({ component: Outlet });
-const index = createRoute({ getParentRoute: () => root, path: '/', component: VaultList });
+const index = createRoute({ getParentRoute: () => root, path: '/', component: () => <Vault /> });
 const item = createRoute({
   getParentRoute: () => root,
   path: '/item/$id',
-  component: function ItemRoute() { return <Detail id={item.useParams().id} />; },
+  component: function ItemRoute() { return <Vault id={item.useParams().id} />; },
 });
 const routeTree = root.addChildren([index, item]);
 

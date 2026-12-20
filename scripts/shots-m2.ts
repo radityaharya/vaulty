@@ -4,7 +4,7 @@ const { browser, id, errors } = await launch();
 const out = (n: string) => new URL(`../docs/screenshots/${n}.png`, import.meta.url).pathname;
 const page = await browser.newPage();
 trackErrors(page, errors);
-await page.setViewport({ width: 400, height: 560, deviceScaleFactor: 2 });
+await page.setViewport({ width: 720, height: 520, deviceScaleFactor: 2 });
 await send(await (async () => { await page.goto(`chrome-extension://${id}/popup.html`); return page; })(), { t: 'setSettings', patch: { serverUrl: seed.server } });
 await page.goto(`chrome-extension://${id}/popup.html`);
 
@@ -35,21 +35,26 @@ for (const scheme of ['light', 'dark'] as const) {
   await page.screenshot({ path: out(`03-vault-${scheme}`) });
 }
 
-// search + keyboard nav + detail
+// search, then detail shown alongside the list
 await page.type('input[role=combobox]', 'git');
 await new Promise((r) => setTimeout(r, 300));
-const matches = await page.$$eval('[role=option]', (n) => n.map((e) => e.textContent));
-console.log('search "git" ->', matches);
-await page.keyboard.press('Enter');
-await page.waitForSelector('h2');
-await page.screenshot({ path: out('04-detail-dark') });
-await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
-await page.reload().catch(() => {});
-await page.goto(`chrome-extension://${id}/popup.html`);
-await page.waitForSelector('[role=option]');
+console.log('search "git" ->', await page.$$eval('[role=option] .font-medium', (n) => n.map((e) => e.textContent)));
 await page.click('[role=option]');
-await page.waitForSelector('h2');
+await page.waitForSelector('[aria-label="Item details"] h2');
+await page.click('button[aria-label="Show Password"]').catch(() => {});
 await page.screenshot({ path: out('04-detail-light') });
+await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+await new Promise((r) => setTimeout(r, 200));
+await page.screenshot({ path: out('04-detail-dark') });
+await page.evaluate(() => (document.querySelector('[aria-label="Items"] button') as HTMLElement).click());
+await page.waitForSelector('[role=menuitemradio]');
+await page.screenshot({ path: out('07-scope-menu-dark') });
+await page.keyboard.press('Escape');
+await page.evaluate(() => (document.querySelector('button[aria-label=Menu]') as HTMLElement).click());
+await page.waitForSelector('[role=menuitemradio]');
+await page.screenshot({ path: out('08-main-menu-dark') });
+await page.keyboard.press('Escape');
+await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
 
 // side panel: same app, different geometry, live state
 const sp = await browser.newPage();

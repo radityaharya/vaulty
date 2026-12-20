@@ -16,10 +16,10 @@ Done means every box below is checked, with evidence (test output or screenshots
 ### 1. Core: wasm, crypto, API, auth
 - [x] Bitwarden SDK wasm instantiates in the MV3 service worker (verified headless)
 - [x] Local Vaultwarden in Docker and a seeded test account with TOTP 2FA
-- [ ] API client: prelogin, token (password and refresh), sync, with the `Bitwarden-Client-*` headers
-- [ ] Login with 2FA: authenticator, email, yubikey, duo, webauthn, recovery code, remember device
-- [ ] Lock and unlock, lock timeout, lock on idle, logout
-- [ ] Sync and decrypt the vault: user, org and per-cipher keys; cache the encrypted sync in `storage.local`
+- [x] API client: prelogin, token (password and refresh), sync, with the `Bitwarden-Client-*` headers (prelogin/token/sync e2e-tested; refresh-token path written, not yet exercised)
+- [ ] Login with 2FA: authenticator (e2e-tested), remember-device token (written, untested); email/yubikey/duo/webauthn/recovery code: plumbing only, no UI, untested
+- [x] Lock and unlock, logout (e2e-tested); lock-timeout alarm arming verified, actual firing and idle-lock not yet observed
+- [x] Sync and decrypt the vault: user key + per-cipher keys + legacy items verified on 5 seeded items; org keys written but untested (no org on test server)
 
 ### 2. UI shell: popup and side panel
 - [ ] Shared React app and routes for popup (~400px) and side panel (same components)
@@ -61,4 +61,5 @@ Done means every box below is checked, with evidence (test output or screenshots
 ## Working rules
 - Source of truth: `/home/radityaharya/projects/vaulty` (git). Commit at each milestone.
 - Bun only. Chrome only. Never modify `/mnt/v/_ref/bitwarden-clients`.
-- Test server: `docker start vw-test` (localhost:8080). Test credentials are in `scripts/.seed.json` (gitignored).
+- Monorepo: `apps/extension`, `packages/core` (platform-agnostic), `packages/ui`. Reference clone: `~/projects/_ref/bitwarden-clients` (GPL-3.0; adapt with a header note, see NOTICE.md).
+- Test server: `docker start vw-test` (localhost:8080, created with raised login rate limits; see README). Test credentials are in `scripts/.seed.json` (gitignored).

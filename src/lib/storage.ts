@@ -1,0 +1,76 @@
+import type { KdfConfig } from './crypto';
+import type { WireSync } from './vault/types';
+
+export interface Settings {
+  serverUrl: string;
+  /** minutes; 0 = on browser restart only ("never" while running), -1 = never */
+  lockTimeoutMin: number;
+  lockOnIdle: boolean;
+  clipboardClearSec: number; // 0 = never
+  theme: 'system' | 'light' | 'dark';
+  surface: 'popup' | 'sidepanel';
+  autofillMenu: boolean;
+  savePrompt: boolean;
+  passkeys: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  serverUrl: 'http://localhost:8080',
+  lockTimeoutMin: 15,
+  lockOnIdle: true,
+  clipboardClearSec: 30,
+  theme: 'system',
+  surface: 'popup',
+  autofillMenu: true,
+  savePrompt: true,
+  passkeys: true,
+};
+
+/** Everything here is already encrypted or non-secret. Never decrypted data. */
+export interface Account {
+  userId: string | null;
+  email: string;
+  serverUrl: string;
+  kdf: KdfConfig;
+  encUserKey: string;
+  encPrivateKey: string | null;
+  refreshToken: string;
+  deviceId: string;
+  /** "remember device" 2FA token per account */
+  twoFactorToken: string | null;
+}
+
+export interface LocalSchema {
+  settings: Settings;
+  account: Account | null;
+  sync: WireSync | null;
+  syncedAt: number;
+  deviceId: string;
+}
+
+export interface SessionSchema {
+  userKey: string; // base64; storage.session is memory-only, trusted contexts only
+  accessToken: string;
+  accessExpiresAt: number;
+  status: 'loggedOut' | 'locked' | 'unlocked';
+  syncedAt: number;
+  vaultVersion: number;
+}
+
+export async function getLocal<K extends keyof LocalSchema>(k: K): Promise<LocalSchema[K] | undefined> {
+  const r = await chrome.storage.local.get(k);
+  return r[k] as LocalSchema[K] | undefined;
+}
+export const setLocal = <K extends keyof LocalSchema>(k: K, v: LocalSchema[K]) => chrome.storage.local.set({ [k]: v });
+export const removeLocal = (...k: (keyof LocalSchema)[]) => chrome.storage.local.remove(k);
+
+export async function getSession<K extends keyof SessionSchema>(k: K): Promise<SessionSchema[K] | undefined> {
+  const r = await chrome.storage.session.get(k);
+  return r[k] as SessionSchema[K] | undefined;
+}
+export const setSession = (v: Partial<SessionSchema>) => chrome.storage.session.set(v);
+export const removeSession = (...k: (keyof SessionSchema)[]) => chrome.storage.session.remove(k);
+
+export async function getSettings(): Promise<Settings> {
+  return { ...DEFAULT_SETTINGS, ...((await getLocal('settings')) ?? {}) };
+}

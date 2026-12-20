@@ -14,13 +14,39 @@ export type Req =
   | { t: 'lock' }
   | { t: 'logout' }
   | { t: 'sync' }
-  | { t: 'vault' }
+  | { t: 'list' }
+  | { t: 'cipher'; id: string }
   | { t: 'touch' }
   | { t: 'getSettings' }
   | { t: 'setSettings'; patch: Partial<Settings> }
-  | { t: 'summary' };
+  | { t: 'summary' }
+  | { t: 'clipboardClear'; sec: number };
 
 export type Res<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
+
+/** Secret-free projection of a cipher for the list UI and search. */
+export interface ListItem {
+  id: string;
+  type: number;
+  name: string;
+  username: string;
+  hosts: string[];
+  folderId: string | null;
+  organizationId: string | null;
+  collectionIds: string[];
+  favorite: boolean;
+  deleted: boolean;
+  hasTotp: boolean;
+  reprompt: boolean;
+  failed: boolean;
+}
+export interface ListData {
+  items: ListItem[];
+  folders: { id: string; name: string }[];
+  collections: { id: string; organizationId: string; name: string }[];
+  orgs: { id: string; name: string }[];
+  syncedAt: number;
+}
 
 export interface AccountInfo { email: string; serverUrl: string }
 export interface StatusInfo { status: Status; account: AccountInfo | null }
@@ -33,7 +59,7 @@ export function parseReq(raw: unknown): Req | null {
   const m = raw as Record<string, unknown>;
   switch (m.t) {
     case 'status': case 'sendEmailCode': case 'cancelLogin': case 'lock': case 'logout':
-    case 'sync': case 'vault': case 'touch': case 'getSettings': case 'summary':
+    case 'sync': case 'list': case 'touch': case 'getSettings': case 'summary':
       return { t: m.t } as Req;
     case 'login': {
       if (!isStr(m.email) || !isStr(m.password)) return null;
@@ -45,6 +71,10 @@ export function parseReq(raw: unknown): Req | null {
       }
       return { t: 'login', email: m.email, password: m.password, twoFactor };
     }
+    case 'clipboardClear':
+      return typeof m.sec === 'number' && m.sec > 0 && m.sec <= 600 ? { t: 'clipboardClear', sec: m.sec } : null;
+    case 'cipher':
+      return isStr(m.id) ? { t: 'cipher', id: m.id } : null;
     case 'unlock':
       return isStr(m.password) ? { t: 'unlock', password: m.password } : null;
     case 'setSettings':

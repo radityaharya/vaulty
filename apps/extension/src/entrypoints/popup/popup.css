@@ -1,0 +1,2 @@
+html, body, #root { height: 100%; }
+body { width: 400px; height: 560px; overflow: hidden; margin: 0; }

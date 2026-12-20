@@ -72,7 +72,7 @@ check('encrypted cache present', !!local.sync && !!local.account?.encUserKey);
 
 await send({ t: 'lock' });
 check('lock -> locked', (await send({ t: 'status' })).data.status === 'locked');
-r = await send({ t: 'vault' });
+r = await send({ t: 'list' });
 check('vault unreadable while locked', !r.ok, r.error);
 const sess = await page.evaluate(() => chrome.storage.session.get(null));
 check('userKey cleared from storage.session on lock', !('userKey' in sess));

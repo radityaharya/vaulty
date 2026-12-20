@@ -86,10 +86,13 @@
 
 @layer base {
   * { @apply border-border outline-ring/50; }
-  html, body { @apply bg-background text-foreground font-sans antialiased; font-size: 13px; }
   ::selection { background: color-mix(in oklch, var(--primary) 30%, transparent); }
   * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 }
+
+/* Unlayered on purpose: Chrome injects an unlayered default style into extension pages that would beat @layer base. */
+html, body { background-color: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font-family: inherit; }
 
 @keyframes vaulty-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
 @keyframes vaulty-shimmer { 100% { transform: translateX(100%); } }

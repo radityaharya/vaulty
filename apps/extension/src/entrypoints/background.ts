@@ -12,6 +12,17 @@ async function statusInfo(): Promise<StatusInfo> {
   };
 }
 
+async function scheduleClipboardClear(sec: number) {
+  if (!(await chrome.offscreen.hasDocument())) {
+    await chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: [chrome.offscreen.Reason.CLIPBOARD],
+      justification: 'Clear copied passwords from the clipboard after a delay',
+    });
+  }
+  await chrome.runtime.sendMessage({ t: 'offscreenClipboardClear', sec });
+}
+
 async function handle(req: Req): Promise<unknown> {
   switch (req.t) {
     case 'status': return statusInfo();
@@ -25,8 +36,14 @@ async function handle(req: Req): Promise<unknown> {
     case 'lock': return session.lock();
     case 'logout': return session.logout();
     case 'sync': return session.sync();
-    case 'vault': return session.getVault();
+    case 'list': return session.getList();
+    case 'cipher': {
+      const c = await session.getCipher(req.id);
+      if (!c) throw new Error('Item not found');
+      return c;
+    }
     case 'touch': return session.touch();
+    case 'clipboardClear': return scheduleClipboardClear(req.sec);
     case 'summary': return session.summary();
     case 'getSettings': return getSettings();
     case 'setSettings': {
@@ -41,7 +58,33 @@ async function handle(req: Req): Promise<unknown> {
   }
 }
 
+/** Toolbar button opens either the popup or the side panel, per the user's setting. */
+async function applySurface() {
+  const { surface } = await getSettings();
+  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: surface === 'sidepanel' });
+  await chrome.action.setPopup({ popup: surface === 'sidepanel' ? '' : 'popup.html' });
+}
+
+async function openSidePanel(windowId?: number) {
+  const w = windowId ?? (await chrome.windows.getCurrent()).id!;
+  await chrome.sidePanel.open({ windowId: w });
+}
+
 export default defineBackground(() => {
+  void applySurface();
+  chrome.runtime.onInstalled.addListener(() => {
+    chrome.contextMenus.create({ id: 'open-side-panel', title: 'Open Vaulty in side panel', contexts: ['action'] });
+  });
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === 'open-side-panel' && tab?.windowId !== undefined) void openSidePanel(tab.windowId);
+  });
+  chrome.commands.onCommand.addListener((cmd) => {
+    if (cmd === 'open-side-panel') void openSidePanel();
+  });
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area === 'local' && c.settings) void applySurface();
+  });
+
   chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
     // Only our own extension pages may talk to the vault; content scripts get their own narrow API (milestone 4).
     if (sender.id !== chrome.runtime.id || sender.tab?.url?.startsWith('http')) {

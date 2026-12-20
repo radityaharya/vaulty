@@ -4,6 +4,7 @@ import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEm
 import { fromB64, toB64, fromUtf8 } from '@vaulty/core/b64';
 import { decryptCipher, type KeyRing } from '@vaulty/core/vault/codec';
 import { decryptString } from '@vaulty/core/crypto';
+import type { ListData } from '@/lib/messages';
 import type { CipherView, VaultView, WireSync } from '@vaulty/core/vault/types';
 import {
   getLocal, getSession, getSettings, removeLocal, removeSession, setLocal, setSession, type Account,
@@ -287,6 +288,24 @@ class SessionManager {
   }
 
   invalidateView() { this.view = null; }
+
+  async getList(): Promise<ListData> {
+    const v = await this.getVault();
+    const hostOf = (u: string) => { try { return new URL(u.includes('://') ? u : `https://${u}`).hostname; } catch { return ''; } };
+    return {
+      items: v.ciphers.map((c) => ({
+        id: c.id, type: c.type, name: c.name, username: c.login?.username ?? '',
+        hosts: (c.login?.uris ?? []).map((u) => hostOf(u.uri)).filter(Boolean),
+        folderId: c.folderId, organizationId: c.organizationId, collectionIds: c.collectionIds,
+        favorite: c.favorite, deleted: !!c.deletedDate, hasTotp: !!c.login?.totp,
+        reprompt: c.reprompt === 1, failed: !!c.decryptError,
+      })),
+      folders: v.folders.map((f) => ({ id: f.id, name: f.name })),
+      collections: v.collections.map((c) => ({ id: c.id, organizationId: c.organizationId, name: c.name })),
+      orgs: v.orgs,
+      syncedAt: v.syncedAt,
+    };
+  }
 
   async getCipher(id: string): Promise<CipherView | undefined> {
     return (await this.getVault()).ciphers.find((c) => c.id === id);

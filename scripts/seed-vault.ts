@@ -39,7 +39,10 @@ if (existing.ciphers.length) {
   process.exit(0);
 }
 
-let folder: any; try { folder = (await api.authed(tok.accessToken, "POST", "/folders", { name: encryptString("Work", userKey) })).data; } catch (e: any) { console.log("folders failed", e.status, JSON.stringify(e.body)); process.exit(1); }
+import { decryptString } from '@vaulty/core/crypto';
+const folderName = (f: any) => { try { return decryptString(f.name, userKey); } catch { return ''; } };
+let folder: any = existing.folders.find((f: any) => folderName(f) === 'Work');
+folder ??= (await api.authed(tok.accessToken, 'POST', '/folders', { name: encryptString('Work', userKey) })).data;
 
 const base = (over: Partial<CipherView>): CipherView => ({
   id: '', organizationId: null, folderId: null, collectionIds: [], type: CipherType.Login, name: '', notes: '',

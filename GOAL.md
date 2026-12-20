@@ -1,0 +1,64 @@
+# Goal
+
+Ship **Vaulty**: a beautiful, fast, fully featured Chrome (MV3) client for Vaultwarden. It should look and feel like 1Password's extension (lean, Linear/Vercel-fresh, keyboard-first) and be a complete replacement for the official Bitwarden extension on a self-hosted server.
+
+Done means every box below is checked, with evidence (test output or screenshots), not just code written.
+
+## Principles
+- Crypto is done by the Bitwarden SDK (WASM). No hand-rolled crypto.
+- Nothing secret on disk: no master password, no decrypted data. The user key lives only in service-worker memory and/or `chrome.storage.session`.
+- Content scripts reach the background only through validated messages. A page never sees secrets except the value being filled.
+- shadcn/ui on **Base UI** only (no `@radix-ui/*`). One token set in `theme.css`, light and dark, Geist fonts, lucide icons.
+- Be honest about what was and wasn't tested against a live server.
+
+## Milestones
+
+### 1. Core: wasm, crypto, API, auth
+- [x] Bitwarden SDK wasm instantiates in the MV3 service worker (verified headless)
+- [x] Local Vaultwarden in Docker and a seeded test account with TOTP 2FA
+- [ ] API client: prelogin, token (password and refresh), sync, with the `Bitwarden-Client-*` headers
+- [ ] Login with 2FA: authenticator, email, yubikey, duo, webauthn, recovery code, remember device
+- [ ] Lock and unlock, lock timeout, lock on idle, logout
+- [ ] Sync and decrypt the vault: user, org and per-cipher keys; cache the encrypted sync in `storage.local`
+
+### 2. UI shell: popup and side panel
+- [ ] Shared React app and routes for popup (~400px) and side panel (same components)
+- [ ] Theme tokens, light and dark, system plus manual override
+- [ ] Vault list with Fuse.js search, cmd-k style, arrow navigation, skeletons, no layout shift
+- [ ] Item detail for login, note, card, identity and SSH key, with copy buttons and clipboard auto-clear
+- [ ] Side panel setting (popup or side panel), live lock/unlock/sync state, shortcut and context-menu entry
+
+### 3. Editing, generator, TOTP
+- [ ] Create, edit, delete, restore for ciphers and folders; favorites, trash, orgs and collections
+- [ ] Password history
+- [ ] Password and passphrase generator
+- [ ] TOTP with live countdown ring, Steam TOTP, checked against an independent generator
+
+### 4. Page integration
+- [ ] Content scripts via WXT shadow-DOM UI: inline autofill menu, in-page TOTP popup, save/update prompt, context menu, keyboard shortcut
+- [ ] Shadow-DOM hardening: `@property` workaround, px sizing, Base UI portals inside the shadow root, `all: initial`
+- [ ] Menu looks identical on 3+ differently styled sites (one hostile global CSS, one non-16px root), with screenshots
+
+### 5. Passkeys
+- [ ] MAIN-world script overriding `navigator.credentials` (create and get)
+- [ ] FIDO2 credentials stored on `login.fido2Credentials`, approval window for create and select
+- [ ] Works on webauthn.io or passkeys.dev
+
+### 6. Polish
+- [ ] Options page: server URL, security, appearance, shortcuts, autofill and passkey settings
+- [ ] Real icons, motion, empty and error states, a11y pass
+- [ ] Stretch, only if time allows: Sends, attachments, SSO, login with device
+
+## Acceptance criteria
+- [ ] `bun install && bun run build` and `bun run compile` are clean
+- [ ] Extension loads unpacked in Chrome with no console errors
+- [ ] Real login with TOTP 2FA against the local Vaultwarden, then sync and decrypt
+- [ ] Create, edit and delete a login, folder and note against the server
+- [ ] Unlock after lock works; lock timeout works
+- [ ] Screenshots shown: popup (light and dark), side panel, inline menu, passkey prompt
+- [ ] No `@radix-ui/*` in `package.json`; GPL-3.0 `LICENSE` present
+
+## Working rules
+- Source of truth: `/home/radityaharya/projects/vaulty` (git). Commit at each milestone.
+- Bun only. Chrome only. Never modify `/mnt/v/_ref/bitwarden-clients`.
+- Test server: `docker start vw-test` (localhost:8080). Test credentials are in `scripts/.seed.json` (gitignored).

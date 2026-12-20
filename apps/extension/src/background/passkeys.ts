@@ -1,0 +1,156 @@
+import { getPublicSuffix } from 'tldts';
+import { session } from './session';
+import { assertPasskey, createPasskey, credentialIdToWire } from '@vaulty/core/fido2/authenticator';
+import { anyMatches } from '@/lib/match';
+import { getSettings } from '@/lib/storage';
+import type { PkCreateOpts, PkGetOpts } from '@/lib/content-protocol';
+import type { PkChoice, PkView } from '@/lib/messages';
+import type { CipherView, Fido2View } from '@vaulty/core/vault/types';
+
+const TIMEOUT_MS = 2 * 60_000;
+const FALLBACK = 'pk:fallback';
+const notAllowed = (m = 'The operation either timed out or was not allowed.') => new Error(`pk:NotAllowedError:${m}`);
+
+type Decision = { action: 'approve' | 'cancel' | 'fallback'; cipherId: string | null; credentialId: string | null };
+interface Active {
+  req: string; pageKey: string; kind: 'create' | 'get'; origin: string; url: string; rpId: string;
+  rpName: string; userName: string; windowId: number | null;
+  settle: (d: Decision) => void; timer: ReturnType<typeof setTimeout>;
+}
+const active = new Map<string, Active>();
+
+/** rpId must be the page's host or a registrable parent of it, and never a public suffix like "com". */
+export function validRpId(rpId: string, host: string): boolean {
+  if (!/^[a-z0-9.-]+$/i.test(rpId)) return false;
+  const rp = rpId.toLowerCase(), h = host.toLowerCase();
+  if (rp !== h && !h.endsWith(`.${rp}`)) return false;
+  if (rp === 'localhost' || rp === h) return true;
+  return getPublicSuffix(rp, { allowPrivateDomains: true }) !== rp;
+}
+
+function pageOrigin(sender: chrome.runtime.MessageSender): URL {
+  if (sender.frameId !== 0) throw new Error(FALLBACK); // cross-frame WebAuthn needs permissions-policy handling we do not do
+  const u = new URL(sender.url ?? '');
+  const secure = u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname.endsWith('.localhost') || u.hostname === '127.0.0.1'));
+  if (!secure) throw new Error(FALLBACK);
+  return u;
+}
+
+async function preflight(): Promise<void> {
+  const s = await getSettings();
+  if (!s.passkeys || (await session.status()) === 'loggedOut') throw new Error(FALLBACK);
+}
+
+const loginsWithPasskeys = async (rpId: string): Promise<{ c: CipherView; f: Fido2View }[]> => {
+  const { ciphers } = await session.getVault();
+  return ciphers.flatMap((c) => c.deletedDate || c.decryptError || !c.login ? [] : c.login.fido2Credentials.filter((f) => f.rpId === rpId).map((f) => ({ c, f })));
+};
+
+function open(a: Omit<Active, 'settle' | 'timer' | 'windowId'>): Promise<Decision> {
+  return new Promise<Decision>((resolve) => {
+    const rec: Active = { ...a, windowId: null, settle: () => {}, timer: setTimeout(() => rec.settle({ action: 'cancel', cipherId: null, credentialId: null }), TIMEOUT_MS) };
+    rec.settle = (d) => {
+      clearTimeout(rec.timer);
+      active.delete(rec.req);
+      if (rec.windowId !== null) void chrome.windows.remove(rec.windowId).catch(() => {});
+      resolve(d);
+    };
+    active.set(rec.req, rec);
+    void chrome.windows
+      .create({ url: chrome.runtime.getURL(`passkey.html?req=${rec.req}`), type: 'popup', width: 420, height: 580, focused: true })
+      .then((w) => { rec.windowId = w?.id ?? null; })
+      .catch(() => rec.settle({ action: 'fallback', cipherId: null, credentialId: null }));
+  });
+}
+
+const pageKey = (s: chrome.runtime.MessageSender, id: string) => `${s.tab?.id}:${s.frameId}:${id}`;
+
+export async function pkCreate(o: PkCreateOpts, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  await preflight();
+  const u = pageOrigin(sender);
+  const rpId = o.rpId ?? u.hostname;
+  if (!validRpId(rpId, u.hostname)) throw new Error('pk:SecurityError:The relying party ID is not valid for this origin.');
+  if (o.algs.length && !o.algs.includes(-7)) throw new Error(FALLBACK); // we only make ES256 passkeys
+
+  if ((await session.status()) === 'unlocked') {
+    const mine = await loginsWithPasskeys(rpId);
+    if (mine.some(({ f }) => o.exclude.includes(credentialIdToWire(f.credentialId)))) throw new Error('pk:InvalidStateError:A passkey for this account already exists.');
+  }
+
+  const key = pageKey(sender, o.id);
+  const req = crypto.randomUUID();
+  const d = await open({ req, pageKey: key, kind: 'create', origin: u.origin, url: sender.url!, rpId, rpName: o.rpName, userName: o.user.name });
+  if (d.action === 'fallback') throw new Error(FALLBACK);
+  if (d.action !== 'approve') throw notAllowed();
+
+  const { credential, result } = await createPasskey({
+    rpId, rpName: o.rpName || rpId, origin: u.origin, challenge: o.challenge, user: o.user,
+    discoverable: o.requireResidentKey || o.residentKey === 'required' || o.residentKey === 'preferred' || o.residentKey === null,
+  });
+  await session.savePasskey({ cipherId: d.cipherId, url: sender.url!, rpName: o.rpName, credential });
+  return { ...result, discoverable: credential.discoverable === 'true' };
+}
+
+export async function pkGet(o: PkGetOpts, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  await preflight();
+  const u = pageOrigin(sender);
+  const rpId = o.rpId ?? u.hostname;
+  if (!validRpId(rpId, u.hostname)) throw new Error('pk:SecurityError:The relying party ID is not valid for this origin.');
+
+  // Locked: we cannot know whether a passkey exists, so ask the user to unlock in the window first.
+  if ((await session.status()) === 'unlocked') {
+    const found = (await loginsWithPasskeys(rpId)).filter(({ f }) => !o.allow.length || o.allow.includes(credentialIdToWire(f.credentialId)));
+    if (!found.length) throw new Error(FALLBACK);
+  }
+
+  const req = crypto.randomUUID();
+  const d = await open({ req, pageKey: pageKey(sender, o.id), kind: 'get', origin: u.origin, url: sender.url!, rpId, rpName: rpId, userName: '' });
+  if (d.action === 'fallback') throw new Error(FALLBACK);
+  if (d.action !== 'approve' || !d.cipherId || !d.credentialId) throw notAllowed();
+
+  const hit = (await loginsWithPasskeys(rpId)).find(({ c, f }) => c.id === d.cipherId && f.credentialId === d.credentialId);
+  if (!hit || (o.allow.length && !o.allow.includes(credentialIdToWire(hit.f.credentialId)))) throw notAllowed();
+  return assertPasskey({ credential: hit.f, rpId, origin: u.origin, challenge: o.challenge });
+}
+
+export function pkAbort(id: string, sender: chrome.runtime.MessageSender) {
+  const key = pageKey(sender, id);
+  for (const a of active.values()) if (a.pageKey === key) a.settle({ action: 'cancel', cipherId: null, credentialId: null });
+}
+
+/** What the approval window shows. Only logins for the requesting site are ever listed. */
+export async function pkView(reqId: string): Promise<PkView> {
+  const a = active.get(reqId);
+  if (!a) throw new Error('This request has expired');
+  const status = await session.status();
+  const base = { kind: a.kind, status, origin: a.origin, rpId: a.rpId, rpName: a.rpName, userName: a.userName };
+  if (status !== 'unlocked') return { ...base, choices: [] };
+  const choices: PkChoice[] = [];
+  if (a.kind === 'get') {
+    for (const { c, f } of await loginsWithPasskeys(a.rpId)) {
+      choices.push({ id: c.id, credentialId: f.credentialId, label: c.name, sub: f.userDisplayName || f.userName || c.login!.username, isNew: false });
+    }
+  } else {
+    const { ciphers } = await session.getVault();
+    for (const c of ciphers) {
+      if (c.type !== 1 || c.deletedDate || c.decryptError || !c.login || !anyMatches(c.login.uris, a.url)) continue;
+      choices.push({ id: c.id, credentialId: null, label: c.name, sub: c.login.username || 'No username', isNew: false });
+    }
+  }
+  return { ...base, choices };
+}
+
+export function pkDecide(reqId: string, d: Decision) {
+  const a = active.get(reqId);
+  if (!a) throw new Error('This request has expired');
+  a.settle(d);
+}
+
+export function registerPasskeyListeners() {
+  chrome.windows.onRemoved.addListener((windowId) => {
+    for (const a of active.values()) if (a.windowId === windowId) { a.windowId = null; a.settle({ action: 'cancel', cipherId: null, credentialId: null }); }
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    for (const a of active.values()) if (a.pageKey.startsWith(`${tabId}:`)) a.settle({ action: 'cancel', cipherId: null, credentialId: null });
+  });
+}

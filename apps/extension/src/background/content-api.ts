@@ -1,4 +1,5 @@
 import { session } from './session';
+import { pkAbort, pkCreate, pkGet } from './passkeys';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { generatePassword, DEFAULT_PASSWORD } from '@vaulty/core/generator';
 import { generateTotp } from '@vaulty/core/totp';
@@ -92,6 +93,9 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
     case 'dismissPending':
       await removeSession('pending');
       return null;
+    case 'pkCreate': return pkCreate(req.opts, sender);
+    case 'pkGet': return pkGet(req.opts, sender);
+    case 'pkAbort': pkAbort(req.id, sender); return null;
     case 'openVault':
       try { await chrome.action.openPopup(); }
       catch { await chrome.windows.create({ url: chrome.runtime.getURL('popup.html'), type: 'popup', width: 740, height: 600 }); }

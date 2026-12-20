@@ -7,7 +7,7 @@ import { encryptString } from '@vaulty/core/crypto';
 import { generateTotp } from '@vaulty/core/totp';
 import { decryptString } from '@vaulty/core/crypto';
 import type { CipherInput, ListData, TotpInfo } from '@/lib/messages';
-import type { CipherView, VaultView, WireCipher, WireSync } from '@vaulty/core/vault/types';
+import type { CipherView, Fido2View, VaultView, WireCipher, WireSync } from '@vaulty/core/vault/types';
 import {
   getLocal, getSession, getSettings, removeLocal, removeSession, setLocal, setSession, type Account,
 } from '@/lib/storage';
@@ -329,7 +329,7 @@ class SessionManager {
     return (await getLocal('account'))?.userId ?? wire.profile.id;
   }
 
-  async saveCipher(input: CipherInput): Promise<string> {
+  async saveCipher(input: CipherInput, opts?: { fido2?: Fido2View[] }): Promise<string> {
     await this.restore();
     await loadSdk();
     const wire = await getLocal('sync');
@@ -368,7 +368,7 @@ class SessionManager {
           uris: input.login.uris.filter((u) => u.uri.trim()),
           passwordRevisionDate: prev?.login && prev.login.password === input.login.password ? prev.login.passwordRevisionDate : now,
           autofillOnPageLoad: prev?.login?.autofillOnPageLoad ?? null,
-          fido2Credentials: prev?.login?.fido2Credentials ?? [],
+          fido2Credentials: opts?.fido2 ?? prev?.login?.fido2Credentials ?? [],
         },
       }),
       ...(input.card && { card: input.card }),
@@ -492,6 +492,27 @@ class SessionManager {
       favorite: false, reprompt: 0, fields: [],
       login: { username: p.username, password: p.password, totp: '', uris: [{ uri: u.origin, match: null }] },
     });
+  }
+
+  /** Store a new passkey on an existing login, or on a new login for the site. Replaces a passkey for the same account on the same site. */
+  async savePasskey(p: { cipherId: string | null; url: string; rpName: string; credential: Fido2View }): Promise<string> {
+    const keep = (list: Fido2View[]) => [...list.filter((f) => !(f.rpId === p.credential.rpId && f.userHandle === p.credential.userHandle)), p.credential];
+    if (p.cipherId) {
+      const c = await this.getCipher(p.cipherId);
+      if (!c?.login) throw new Error('Item not found');
+      return this.saveCipher({
+        id: c.id, type: c.type, name: c.name, notes: c.notes, folderId: c.folderId, organizationId: c.organizationId,
+        collectionIds: c.collectionIds, favorite: c.favorite, reprompt: c.reprompt,
+        login: { username: c.login.username, password: c.login.password, totp: c.login.totp, uris: c.login.uris.map((u) => ({ uri: u.uri, match: u.match })) },
+        fields: c.fields.map((f) => ({ name: f.name, value: f.value, type: f.type })),
+      }, { fido2: keep(c.login.fido2Credentials) });
+    }
+    const u = new URL(p.url);
+    return this.saveCipher({
+      id: null, type: 1, name: p.rpName || u.hostname.replace(/^www\./, ''), notes: '', folderId: null, organizationId: null, collectionIds: [],
+      favorite: false, reprompt: 0, fields: [],
+      login: { username: p.credential.userName, password: '', totp: '', uris: [{ uri: u.origin, match: null }] },
+    }, { fido2: [p.credential] });
   }
 
   /** For tests/diagnostics only: never exposes secrets. */

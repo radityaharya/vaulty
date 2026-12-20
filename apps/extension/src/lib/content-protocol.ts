@@ -1,6 +1,16 @@
 import type { Status, TotpInfo } from './messages';
 import type { Settings } from './storage';
 
+/** Passkey requests the page's MAIN-world script relays. Everything here comes from an untrusted page. */
+export interface PkCreateOpts {
+  id: string; rpId: string | null; rpName: string; challenge: string;
+  user: { id: string; name: string; displayName: string };
+  algs: number[]; exclude: string[]; residentKey: string | null; requireResidentKey: boolean; userVerification: string | null;
+}
+export interface PkGetOpts {
+  id: string; rpId: string | null; challenge: string; allow: string[]; userVerification: string | null; conditional: boolean;
+}
+
 /**
  * The only requests a content script may make. It is a deliberately narrow surface:
  * the page URL is never taken from the message (the background uses `sender.url`),
@@ -16,7 +26,10 @@ export type CReq =
   | { c: 'savePending' }
   | { c: 'dismissPending' }
   | { c: 'generate' }
-  | { c: 'openVault' };
+  | { c: 'openVault' }
+  | { c: 'pkCreate'; opts: PkCreateOpts }
+  | { c: 'pkGet'; opts: PkGetOpts }
+  | { c: 'pkAbort'; id: string };
 
 export interface CState { status: Status; autofillMenu: boolean; savePrompt: boolean; theme: Settings['theme'] }
 export interface CMatch { id: string; name: string; username: string; hasTotp: boolean; reprompt: boolean }
@@ -24,6 +37,34 @@ export interface CPending { mode: 'new' | 'update'; host: string; username: stri
 export type { TotpInfo };
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
+const B64U = /^[A-Za-z0-9_-]*$/;
+const b64u = (v: unknown, max: number): v is string => isStr(v) && v.length <= max && B64U.test(v);
+const text = (v: unknown, max: number): v is string => isStr(v) && v.length <= max;
+const idList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 64 && v.every((x) => b64u(x, 1400));
+
+function parsePkCreate(o: unknown): PkCreateOpts | null {
+  if (!o || typeof o !== 'object') return null;
+  const m = o as Record<string, any>;
+  const u = m.user;
+  if (!b64u(m.id, 64) || !m.id || !b64u(m.challenge, 1400) || !u || !b64u(u.id, 200) || !text(u.name, 300) || !text(u.displayName, 300)) return null;
+  if (m.rpId !== null && !text(m.rpId, 253)) return null;
+  if (!text(m.rpName, 300) || !idList(m.exclude)) return null;
+  if (!Array.isArray(m.algs) || m.algs.length > 32 || !m.algs.every((a: unknown) => Number.isInteger(a))) return null;
+  if (m.residentKey !== null && !text(m.residentKey, 20)) return null;
+  if (m.userVerification !== null && !text(m.userVerification, 20)) return null;
+  return {
+    id: m.id, rpId: m.rpId, rpName: m.rpName, challenge: m.challenge, user: { id: u.id, name: u.name, displayName: u.displayName },
+    algs: m.algs, exclude: m.exclude, residentKey: m.residentKey, requireResidentKey: m.requireResidentKey === true, userVerification: m.userVerification,
+  };
+}
+function parsePkGet(o: unknown): PkGetOpts | null {
+  if (!o || typeof o !== 'object') return null;
+  const m = o as Record<string, any>;
+  if (!b64u(m.id, 64) || !m.id || !b64u(m.challenge, 1400) || !idList(m.allow)) return null;
+  if (m.rpId !== null && !text(m.rpId, 253)) return null;
+  if (m.userVerification !== null && !text(m.userVerification, 20)) return null;
+  return { id: m.id, rpId: m.rpId, challenge: m.challenge, allow: m.allow, userVerification: m.userVerification, conditional: m.conditional === true };
+}
 
 export function parseCReq(raw: unknown): CReq | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -39,6 +80,9 @@ export function parseCReq(raw: unknown): CReq | null {
       return isStr(m.username) && isStr(m.password) && m.username.length <= 1000 && m.password.length > 0 && m.password.length <= 1000
         ? { c: 'captured', username: m.username, password: m.password }
         : null;
+    case 'pkCreate': { const opts = parsePkCreate(m.opts); return opts ? { c: 'pkCreate', opts } : null; }
+    case 'pkGet': { const opts = parsePkGet(m.opts); return opts ? { c: 'pkGet', opts } : null; }
+    case 'pkAbort': return b64u(m.id, 64) && m.id ? { c: 'pkAbort', id: m.id } : null;
     default:
       return null;
   }

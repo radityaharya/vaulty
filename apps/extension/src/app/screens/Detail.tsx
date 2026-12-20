@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ArrowLeft, MoreHorizontal, Pencil, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, Fingerprint, MoreHorizontal, Pencil, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { send } from '@/lib/messages';
 import { Button } from '@vaulty/ui/primitives/button';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
@@ -67,6 +67,20 @@ function Body({ c }: { c: CipherView }) {
           <Field label="Public key" value={c.sshKey.publicKey} mono multiline />
           <Field label="Fingerprint" value={c.sshKey.keyFingerprint} mono />
           <Field label="Private key" value={c.sshKey.privateKey} secret mono multiline />
+        </Section>
+      )}
+      {c.type === CipherType.Login && l && l.fido2Credentials.length > 0 && (
+        <Section title="Passkeys">
+          {l.fido2Credentials.map((f) => (
+            <div key={f.credentialId} data-testid="passkey-row" className="flex items-center gap-3 px-3 py-2">
+              <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg"><Fingerprint size={15} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium">{f.userDisplayName || f.userName || 'Passkey'}</p>
+                <p className="text-muted-foreground truncate text-xs">{f.rpName || f.rpId} · {f.rpId}</p>
+              </div>
+              {f.creationDate && <span className="text-muted-foreground shrink-0 text-[11px]">{new Date(f.creationDate).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>}
+            </div>
+          ))}
         </Section>
       )}
       {c.fields.length > 0 && (

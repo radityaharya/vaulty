@@ -44,9 +44,10 @@ Done means every box below is checked, with evidence (test output or screenshots
 - [ ] Not tested: iframes (`allFrames` is on, but only top-frame pages were tested), sites with a strict CSP or Trusted Types enforced, shadow-DOM login forms on the host page, multi-step logins where the username and password are on different pages.
 
 ### 5. Passkeys
-- [ ] MAIN-world script overriding `navigator.credentials` (create and get)
-- [ ] FIDO2 credentials stored on `login.fido2Credentials`, approval window for create and select
-- [ ] Works on webauthn.io or passkeys.dev
+- [x] MAIN-world script (`passkey-main.content.ts`) overrides `navigator.credentials.create/get`; an isolated relay forwards validated messages (`parsePkCreate`/`parsePkGet`). The background takes the origin from `sender.url`, rejects an rpId that is not the host or a registrable parent, only handles https or localhost top frames, and falls back to the browser when the setting is off, the vault is logged out, or the user picks "Use another method".
+- [x] Credentials are stored on `login.fido2Credentials` in the Bitwarden field format (GUID id, PKCS#8 `keyValue`, ECDSA/P-256) and survive sync and edits. Approval window (`passkey.html`) handles create (choose an existing login or create one), select, unlock, cancel, window close and AbortSignal. Passkeys are listed in the Detail view.
+- [x] Works on **webauthn.io** (the real site): registration, then "You're logged in!" (`scripts/e2e-m5-web.ts`, 9 checks). Also `scripts/e2e-m5.ts` (25 checks) against a local relying party that verifies attestation and assertion server-side with `@simplewebauthn/server`, and `scripts/test-fido2.ts` (8 checks, including 200 consecutive signatures). Screenshots: `docs/screenshots/14`–`21`.
+- Honest notes: the SDK has no ES256 signer, so P-256 keygen and signing use platform WebCrypto (the Bitwarden clients do the same); this is the one place crypto is not through the SDK WASM. Attestation is `none` and the credential is a synced one (BE/BS flags, counter 0). Not tested: passkeys.dev, conditional UI (stays with Chrome), iframes (fall back to Chrome), a hardware key, ES256-less relying parties (fall back), a user-verification prompt (approval counts as UV).
 
 ### 6. Polish
 - [ ] Options page: server URL, security, appearance, shortcuts, autofill and passkey settings

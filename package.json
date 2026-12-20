@@ -15,10 +15,12 @@
     "zip": "bun run --filter @vaulty/extension zip"
   },
   "devDependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@types/bun": "latest",
+    "@vaulty/core": "workspace:*",
     "puppeteer-core": "^26.3.0",
-    "typescript": "^5.9.3",
-    "@vaulty/core": "workspace:*"
+    "typescript": "^5.9.3"
   },
   "license": "GPL-3.0-only"
 }

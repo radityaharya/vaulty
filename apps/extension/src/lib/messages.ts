@@ -30,6 +30,8 @@ export type Req =
   | { t: 'saveFolder'; id: string | null; name: string }
   | { t: 'deleteFolder'; id: string }
   | { t: 'totp'; id: string }
+  | { t: 'pkRequest'; req: string }
+  | { t: 'pkDecide'; req: string; action: 'approve' | 'cancel' | 'fallback'; cipherId: string | null; credentialId: string | null }
   | { t: 'generate'; kind: 'password'; opts: PasswordOptions }
   | { t: 'generate'; kind: 'passphrase'; opts: PassphraseOptions };
 
@@ -48,6 +50,12 @@ export interface CipherInput {
   card?: Record<(typeof CARD_KEYS)[number], string>;
   identity?: Record<IdentityKey, string>;
   fields: { name: string; value: string; type: number }[];
+}
+
+export interface PkChoice { id: string; credentialId: string | null; label: string; sub: string; isNew: boolean }
+export interface PkView {
+  kind: 'create' | 'get'; status: Status; origin: string; rpId: string; rpName: string;
+  userName: string; choices: PkChoice[];
 }
 
 export interface TotpInfo { code: string; period: number; expiresAt: number; steam: boolean }
@@ -194,6 +202,13 @@ export function parseReq(raw: unknown): Req | null {
     }
     case 'generate':
       return parseGenerate(m);
+    case 'pkRequest':
+      return isStr(m.req) && m.req.length <= 64 ? { t: 'pkRequest', req: m.req } : null;
+    case 'pkDecide': {
+      const ok = isStr(m.req) && m.req.length <= 64 && (m.action === 'approve' || m.action === 'cancel' || m.action === 'fallback');
+      const a = m.cipherId === null || isStr(m.cipherId), b = m.credentialId === null || isStr(m.credentialId);
+      return ok && a && b ? { t: 'pkDecide', req: m.req as string, action: m.action as 'approve', cipherId: m.cipherId as string | null, credentialId: m.credentialId as string | null } : null;
+    }
     case 'cipher':
       return isStr(m.id) ? { t: 'cipher', id: m.id } : null;
     case 'unlock':

@@ -1,4 +1,5 @@
 import { session } from '@/background/session';
+import { pkDecide, pkView, registerPasskeyListeners } from '@/background/passkeys';
 import { handleContent } from '@/background/content-api';
 import { parseCReq, type BgToContent } from '@/lib/content-protocol';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
@@ -47,6 +48,8 @@ async function handle(req: Req): Promise<unknown> {
       return c;
     }
     case 'touch': return session.touch();
+    case 'pkRequest': return pkView(req.req);
+    case 'pkDecide': pkDecide(req.req, { action: req.action, cipherId: req.cipherId, credentialId: req.credentialId }); return null;
     case 'saveCipher': return session.saveCipher(req.cipher);
     case 'deleteCipher': return session.deleteCipher(req.id, req.permanent);
     case 'restoreCipher': return session.restoreCipher(req.id);
@@ -90,6 +93,7 @@ function toTab(tabId: number, msg: BgToContent, frameId?: number) {
 }
 
 export default defineBackground(() => {
+  registerPasskeyListeners();
   void applySurface();
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({ id: 'open-side-panel', title: 'Open Vaulty in side panel', contexts: ['action'] });

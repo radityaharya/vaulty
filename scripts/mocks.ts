@@ -10,7 +10,7 @@ export function startYubico(secretB64: string, port = 9300) {
   const server = Bun.serve({
     port,
     // Vaultwarden only accepts an https Yubico server; the container trusts this self-signed cert via SSL_CERT_FILE.
-    tls: { key: Bun.file('/tmp/opencode/tls/key.pem'), cert: Bun.file('/tmp/opencode/tls/cert.pem') },
+    tls: { key: Bun.file(`${process.env.VAULTY_TMP ?? '/tmp/vaulty'}/tls/key.pem`), cert: Bun.file(`${process.env.VAULTY_TMP ?? '/tmp/vaulty'}/tls/cert.pem`) },
     fetch(req) {
       const q = Object.fromEntries(new URL(req.url).searchParams) as Record<string, string>;
       const { h, ...rest } = q;

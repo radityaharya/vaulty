@@ -19,7 +19,7 @@ function totp(secret: string, t = Date.now()) {
 }
 
 const browser = await puppeteer.launch({
-  executablePath: '/usr/bin/google-chrome',
+  executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome',
   headless: true,
   enableExtensions: [ext],
   args: ['--no-sandbox'],

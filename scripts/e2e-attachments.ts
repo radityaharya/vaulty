@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync
 import { launch, send, seed, totp, freshTotpWindow, trackErrors } from './lib';
 
 const OUT = new URL('../docs/screenshots/', import.meta.url).pathname;
-const TMP = '/tmp/opencode/att';
+const TMP = `${process.env.VAULTY_TMP ?? '/tmp/vaulty'}/att`;
 rmSync(TMP, { recursive: true, force: true });
 mkdirSync(`${TMP}/dl`, { recursive: true });
 

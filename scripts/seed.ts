@@ -1,7 +1,7 @@
 // Seeds a throwaway local Vaultwarden (docker) with a test account + TOTP 2FA.
 // Usage: bun scripts/seed.ts [serverUrl]
 // Credentials are for the disposable local test container only.
-import { PureCrypto } from '@bitwarden/sdk-internal';
+import { PureCrypto } from '../packages/core/node_modules/@bitwarden/sdk-internal';
 import { writeFileSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 

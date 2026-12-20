@@ -1,6 +1,6 @@
 // Seeds a SECOND throwaway Vaultwarden (container vw-tf on :8081) with an account that has several 2FA methods,
 // so the login UI for YubiKey / email / WebAuthn can be exercised for real.
-//   docker run -d --name vw-tf --network host -v /tmp/opencode/vw-tf-data:/data -e ROCKET_PORT=8081 -e DOMAIN=https://localhost:8081 \
+//   docker run -d --name vw-tf --network host -v /tmp/vaulty/vw-tf-data:/data -e ROCKET_PORT=8081 -e DOMAIN=https://localhost:8081 \
 //     -e SIGNUPS_ALLOWED=true -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 -e YUBICO_CLIENT_ID=12345 \
 //     -e YUBICO_SECRET_KEY=c2VjcmV0c2VjcmV0c2VjcmV0c2U= -e YUBICO_SERVER=http://localhost:9300/wsapi/2.0/verify \
 //     -e SMTP_HOST=localhost -e SMTP_PORT=2525 -e SMTP_SECURITY=off -e SMTP_FROM=vw@vaulty.local vaultwarden/server:latest

@@ -19,7 +19,7 @@ const smtp = startSmtp();
 
 // ---- enable every method on the server, using one admin token obtained before any 2FA exists
 await adminLogin();
-const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true, enableExtensions: [EXT], args: ['--no-sandbox', '--ignore-certificate-errors'] });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless: true, enableExtensions: [EXT], args: ['--no-sandbox', '--ignore-certificate-errors'] });
 const sw = await browser.waitForTarget((t) => t.type() === 'service_worker', { timeout: 15000 });
 const extId = new URL(sw.url()).host;
 const errors: string[] = [];

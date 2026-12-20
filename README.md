@@ -50,32 +50,24 @@ scripts          test servers, seeders and the browser test suites
 
 ## Tests
 
-Every suite drives a real Chrome with the unpacked extension against a local Vaultwarden.
+Every suite drives a real Chrome with the unpacked extension against a local Vaultwarden. CI runs them on every push and pull request (`.github/workflows/ci.yml`).
 
 ```sh
 docker run -d --name vw-test -p 8080:80 -e DOMAIN=http://localhost:8080 -e SIGNUPS_ALLOWED=true \
   -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 vaultwarden/server:latest
-bun scripts/seed.ts            # throwaway account with TOTP 2FA -> scripts/.seed.json (gitignored)
-bun scripts/seed-vault.ts      # sample items
-
 cd apps/extension
-bun ../../scripts/test-core.ts          # crypto, TOTP and codec against independent implementations
-bun ../../scripts/test-fido2.ts         # passkey signatures verified by @simplewebauthn/server
-bun ../../scripts/e2e-session.ts        # login, sync, decrypt, lock
-bun ../../scripts/e2e-popup.ts          # popup, lists, search, side panel
-bun ../../scripts/e2e-vault.ts          # item and folder CRUD, generator, TOTP
-bun ../../scripts/e2e-autofill.ts       # inline menu on hostile and ordinary pages
-bun ../../scripts/e2e-page-prompts.ts   # save and update prompts
-bun ../../scripts/e2e-passkeys.ts       # passkey create and sign-in
-bun ../../scripts/e2e-passkeys-web.ts   # against webauthn.io (needs internet)
-bun ../../scripts/e2e-options.ts        # settings, lock screen, accessibility checks
-bun ../../scripts/e2e-attachments.ts    # upload, download, delete
-bash ../../scripts/tf-reset.sh && bun ../../scripts/e2e-twofactor.ts   # second server with mock Yubico and SMTP
-bun ../../scripts/cleanup-e2e.ts        # remove test items
-bun ../../scripts/screenshots.ts        # regenerate docs/screenshots
+bun ../../scripts/seed.ts        # throwaway account with TOTP 2FA -> scripts/.seed.json (gitignored)
+bun ../../scripts/seed-vault.ts  # sample items
+bun ../../scripts/test-core.ts   # crypto, TOTP and codec against independent implementations
+bun ../../scripts/test-fido2.ts  # passkey signatures verified by @simplewebauthn/server
+cd ../.. && bun scripts/run-e2e.ts   # every browser suite, in order
 ```
 
-Run them after a fresh `bun run build`, and don't rebuild while one is running.
+`run-e2e.ts` takes `--only=name,name` and `--skip=name,name`. The suites are `e2e-session`, `e2e-popup`, `e2e-vault`, `e2e-autofill`, `e2e-page-prompts`, `e2e-passkeys`, `e2e-options`, `e2e-attachments` and `e2e-twofactor`, which resets a second Vaultwarden with mock Yubico and SMTP servers (needs docker and openssl). `e2e-passkeys-web` talks to webauthn.io and is run by hand. `bun scripts/screenshots.ts` regenerates `docs/screenshots`. Set `CHROME_PATH` if Chrome is not at `/usr/bin/google-chrome`.
+
+## Releases
+
+Push a tag like `v0.1.0` and `.github/workflows/release.yml` builds the extension, checks the tag against the version in `apps/extension/package.json`, and attaches the zip and its SHA-256 to a GitHub release. `bun run zip` builds the same package locally.
 
 ### Not covered by the tests
 

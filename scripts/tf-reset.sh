@@ -4,8 +4,9 @@
 # and the SMTP sink address. Run from anywhere. Needs docker and openssl.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TLS=/tmp/opencode/tls
-DATA=/tmp/opencode/vw-tf-data
+BASE=${VAULTY_TMP:-/tmp/vaulty}
+TLS=$BASE/tls
+DATA=$BASE/vw-tf-data
 mkdir -p "$TLS"
 if [ ! -f "$TLS/ca.pem" ]; then
   cd "$TLS"

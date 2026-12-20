@@ -20,7 +20,7 @@ export function totp(secret: string, t = Date.now()) {
 
 export async function launch(extra: string[] = []): Promise<{ browser: Browser; id: string; errors: string[] }> {
   const browser = await puppeteer.launch({
-    executablePath: '/usr/bin/google-chrome', headless: true, enableExtensions: [EXT], args: ['--no-sandbox', ...extra],
+    executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless: true, enableExtensions: [EXT], args: ['--no-sandbox', ...extra],
   });
   const sw = await browser.waitForTarget((t) => t.type() === 'service_worker', { timeout: 15000 });
   return { browser, id: new URL(sw.url()).host, errors: [] };

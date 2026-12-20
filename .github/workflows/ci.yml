@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Build, type-check, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run compile
+      - run: bun run test
+      - run: bun run build
+      - name: Package
+        run: bun run zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vaulty-chrome-mv3
+          path: apps/extension/.output/*.zip
+          if-no-files-found: error
+
+  e2e:
+    name: End-to-end (real Chrome, real Vaultwarden)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+        with:
+          chrome-version: stable
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Start Vaultwarden
+        run: |
+          docker run -d --name vw-test -p 8080:80 \
+            -e DOMAIN=http://localhost:8080 -e SIGNUPS_ALLOWED=true \
+            -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 \
+            vaultwarden/server:latest
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/alive && break; sleep 1; done
+      - name: Seed test account and vault
+        working-directory: apps/extension
+        run: |
+          bun ../../scripts/seed.ts
+          bun ../../scripts/seed-vault.ts
+      - name: Crypto and passkey checks
+        working-directory: apps/extension
+        run: |
+          bun ../../scripts/test-core.ts
+          bun ../../scripts/test-fido2.ts
+      - name: Browser suites
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          VAULTY_TMP: ${{ runner.temp }}/vaulty
+        run: bun scripts/run-e2e.ts
+      - name: Vaultwarden logs
+        if: failure()
+        run: docker logs vw-test 2>&1 | tail -100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: docs/screenshots

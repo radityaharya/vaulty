@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ArrowLeft, Fingerprint, MoreHorizontal, Pencil, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, File as FileIcon, Fingerprint, Loader2, MoreHorizontal, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from 'lucide-react';
 import { send } from '@/lib/messages';
 import { Button } from '@vaulty/ui/primitives/button';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
@@ -22,6 +22,79 @@ function Section({ title, children }: { title?: string; children: React.ReactNod
       {title && <h3 className="text-muted-foreground px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase">{title}</h3>}
       {children}
     </section>
+  );
+}
+
+const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
+function bytesToB64(buf: ArrayBuffer): string {
+  const u = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function Attachments({ c }: { c: CipherView }) {
+  const qc = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const trashed = !!c.deletedDate;
+
+  async function run(key: string, fn: () => Promise<void>, ok?: string) {
+    setBusy(key);
+    try { await fn(); await qc.invalidateQueries(); if (ok) toast(ok); }
+    catch (e) { toast(e instanceof Error ? e.message : 'Something went wrong'); }
+    finally { setBusy(null); }
+  }
+  async function upload(file: File) {
+    if (file.size > 25 * 1024 * 1024) { toast('Attachments are limited to 25 MB'); return; }
+    await run('upload', async () => {
+      await send({ t: 'addAttachment', id: c.id, fileName: file.name, data: bytesToB64(await file.arrayBuffer()) });
+    }, 'File attached');
+  }
+  async function download(id: string) {
+    await run(id, async () => {
+      const r = await send<{ name: string; data: string }>({ t: 'getAttachment', id: c.id, attachmentId: id });
+      const bin = atob(r.data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes]));
+      const a = Object.assign(document.createElement('a'), { href: url, download: r.name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    });
+  }
+
+  if (!c.attachments.length && (trashed || !c.edit)) return null;
+  return (
+    <Section title="Attachments">
+      {c.attachments.map((a) => (
+        <div key={a.id} data-testid="attachment-row" className="flex items-center gap-3 px-3 py-2">
+          <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg"><FileIcon size={15} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium">{a.fileName}</p>
+            <p className="text-muted-foreground text-xs">{a.size > 0 ? fmtSize(a.size) : a.sizeName}</p>
+          </div>
+          <Button variant="ghost" size="icon" aria-label={`Download ${a.fileName}`} disabled={busy !== null} onClick={() => void download(a.id)}>
+            {busy === a.id ? <Loader2 className="animate-spin" /> : <Download />}
+          </Button>
+          {!trashed && c.edit && (
+            <Button variant="ghost" size="icon" aria-label={`Remove ${a.fileName}`} disabled={busy !== null}
+              onClick={() => void run(`rm${a.id}`, async () => { await send({ t: 'deleteAttachment', id: c.id, attachmentId: a.id }); }, 'Attachment removed')}>
+              <X />
+            </Button>
+          )}
+        </div>
+      ))}
+      {!trashed && c.edit && (
+        <div className="px-3 py-2">
+          <input ref={input} type="file" hidden data-testid="attachment-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+          <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => input.current?.click()}>
+            {busy === 'upload' ? <Loader2 className="animate-spin" /> : <Paperclip />}Attach file
+          </Button>
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -83,6 +156,7 @@ function Body({ c }: { c: CipherView }) {
           ))}
         </Section>
       )}
+      <Attachments c={c} />
       {c.fields.length > 0 && (
         <Section title="Custom fields">
           {c.fields.map((f, i) => <Field key={i} label={f.name || 'Field'} value={f.value} secret={f.type === 1} />)}

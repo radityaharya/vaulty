@@ -3,6 +3,7 @@ import { pkDecide, pkView, registerPasskeyListeners } from '@/background/passkey
 import { handleContent } from '@/background/content-api';
 import { parseCReq, type BgToContent } from '@/lib/content-protocol';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
+import { fromB64, toB64 } from '@vaulty/core/b64';
 import { generatePassphrase, generatePassword } from '@vaulty/core/generator';
 import { parseReq, type Req, type Res, type StatusInfo } from '@/lib/messages';
 import { DEFAULT_SETTINGS, getLocal, getSettings, setLocal, type Settings } from '@/lib/storage';
@@ -57,6 +58,12 @@ async function handle(req: Req): Promise<unknown> {
     case 'saveFolder': return session.saveFolder(req.id, req.name);
     case 'deleteFolder': return session.deleteFolder(req.id);
     case 'totp': return session.totp(req.id);
+    case 'addAttachment': return session.addAttachment(req.id, req.fileName, fromB64(req.data));
+    case 'deleteAttachment': return session.deleteAttachment(req.id, req.attachmentId);
+    case 'getAttachment': {
+      const a = await session.getAttachment(req.id, req.attachmentId);
+      return { name: a.name, data: toB64(a.data) };
+    }
     case 'generate': {
       await loadSdk();
       return req.kind === 'password' ? generatePassword(req.opts) : generatePassphrase(req.opts);

@@ -71,3 +71,8 @@ Done means every box below is checked, with evidence (test output or screenshots
 - Bun only. Chrome only. Never modify `/mnt/v/_ref/bitwarden-clients`.
 - Monorepo: `apps/extension`, `packages/core` (platform-agnostic), `packages/ui`. Reference clone: `~/projects/_ref/bitwarden-clients` (GPL-3.0; adapt with a header note, see NOTICE.md).
 - Test server: `docker start vw-test` (localhost:8080, created with raised login rate limits; see README). Test credentials are in `scripts/.seed.json` (gitignored).
+
+
+### Attachments (stretch, done)
+- [x] Upload, download and delete attachments on any item. Bytes are encrypted with a per-attachment key through the SDK's `symmetric_encrypt_filedata`, and that key is wrapped by the item key. Uses the `attachment/v2` direct-upload flow, and the bearer token is never sent to a different origin on download. `scripts/e2e-m7.ts` (27 checks) covers: UI upload with a unicode name, the server holding an EncString name and ciphertext bytes (plaintext marker absent), download through Chrome with a sha256 match, a 2 MiB random binary round trip, survival across resync and item edit, UI removal confirmed server-side, and the guards (size, name, trash, unknown ids). Screenshot `24-attachments.png`.
+- [ ] Not verified: Azure/cloud upload type (Vaultwarden only uses direct), files near the 25 MB cap, attachments on org items, and a progress bar for big uploads.

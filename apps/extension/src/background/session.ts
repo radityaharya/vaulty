@@ -3,7 +3,8 @@ import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEmail, serverAuthHash, unlockUserKey, type KdfConfig } from '@vaulty/core/crypto';
 import { fromB64, toB64, fromUtf8 } from '@vaulty/core/b64';
 import { decryptCipher, encryptCipher, type KeyRing } from '@vaulty/core/vault/codec';
-import { encryptString } from '@vaulty/core/crypto';
+import { encryptString, encryptFileData, decryptFileData, newCipherKey, unwrapKey, wrapKey } from '@vaulty/core/crypto';
+import { itemKey } from '@vaulty/core/vault/codec';
 import { generateTotp } from '@vaulty/core/totp';
 import { decryptString } from '@vaulty/core/crypto';
 import type { CipherInput, ListData, TotpInfo } from '@/lib/messages';
@@ -233,6 +234,23 @@ class SessionManager {
     }
   }
 
+  /** Authenticated fetch for non-JSON bodies (multipart upload, binary download). Retries once after a token refresh. */
+  private async rawFetch(url: string, init: RequestInit & { form?: () => FormData }, withAuth = true): Promise<Response> {
+    const go = async () => {
+      const { accessToken } = withAuth ? await this.token() : { accessToken: '' };
+      const headers = ApiClient.headers(withAuth ? { Authorization: `Bearer ${accessToken}` } : {});
+      return fetch(url, { ...init, headers, body: init.form ? init.form() : init.body });
+    };
+    let res = await go();
+    if (res.status === 401 && withAuth) {
+      const account = (await getLocal('account'))!;
+      this.accessToken = null;
+      await this.refresh(new ApiClient(account.serverUrl), account);
+      res = await go();
+    }
+    return res;
+  }
+
   // ---------- vault ----------
   async sync(): Promise<void> {
     await this.restore();
@@ -362,6 +380,7 @@ class SessionManager {
       deletedDate: prev?.deletedDate ?? null,
       fields: input.fields.map((f) => ({ ...f })),
       passwordHistory: history.slice(0, 5),
+      attachments: prev?.attachments ?? [],
       ...(input.login && {
         login: {
           ...input.login,
@@ -390,6 +409,80 @@ class SessionManager {
       if (i >= 0) w.ciphers[i] = saved; else w.ciphers.push(saved);
     });
     return saved.id;
+  }
+
+  // ---------- attachments ----------
+  static readonly MAX_ATTACHMENT = 25 * 1024 * 1024;
+
+  async addAttachment(id: string, fileName: string, data: Uint8Array): Promise<void> {
+    await this.restore();
+    await loadSdk();
+    if (data.length > SessionManager.MAX_ATTACHMENT) throw new Error('Attachments are limited to 25 MB');
+    const { wire, cipher } = await this.existing(id);
+    if (cipher.deletedDate) throw new Error('Restore this item before adding files');
+    const ring = await this.keyRing(wire);
+    const parent = itemKey(ring, cipher);
+    const attKey = newCipherKey();
+    const encData = encryptFileData(data, attKey);
+    const meta = await this.request<{ attachmentId: string; url: string; fileUploadType: number }>('POST', `/ciphers/${id}/attachment/v2`, {
+      key: wrapKey(attKey, parent),
+      fileName: encryptString(fileName, parent),
+      fileSize: encData.length,
+      adminRequest: false,
+      lastKnownRevisionDate: cipher.revisionDate,
+    });
+    if (meta.fileUploadType !== 0) throw new Error('This server stores attachments in a way Vaulty does not support');
+    const { account } = { account: (await getLocal('account'))! };
+    const base = meta.url.startsWith('http') ? meta.url : `${account.serverUrl}/api${meta.url}`;
+    const up = await this.rawFetch(base, {
+      method: 'POST',
+      form: () => {
+        const f = new FormData();
+        f.append('data', new Blob([encData as BlobPart], { type: 'application/octet-stream' }), encryptString(fileName, parent));
+        return f;
+      },
+    });
+    if (!up.ok) {
+      await this.request('DELETE', `/ciphers/${id}/attachment/${meta.attachmentId}`).catch(() => {});
+      throw new Error(`Upload failed (${up.status})`);
+    }
+    await this.refreshCipher(id);
+  }
+
+  async getAttachment(id: string, attachmentId: string): Promise<{ name: string; data: Uint8Array }> {
+    await this.restore();
+    await loadSdk();
+    const { wire, cipher } = await this.existing(id);
+    const att = cipher.attachments?.find((a) => a.id === attachmentId);
+    if (!att) throw new Error('Attachment not found');
+    const ring = await this.keyRing(wire);
+    const parent = itemKey(ring, cipher);
+    const info = await this.request<{ url: string }>('GET', `/ciphers/${id}/attachment/${attachmentId}`);
+    const account = (await getLocal('account'))!;
+    const target = new URL(info.url, account.serverUrl + '/');
+    // The download link is signed by the server; never send our bearer token to a different origin.
+    const same = target.origin === new URL(account.serverUrl).origin;
+    const res = await this.rawFetch(target.toString(), { method: 'GET' }, same);
+    if (!res.ok) throw new Error(`Download failed (${res.status})`);
+    const enc = new Uint8Array(await res.arrayBuffer());
+    const key = att.key ? unwrapKey(att.key, parent) : parent;
+    const name = att.fileName ? decryptString(att.fileName, parent) : 'attachment';
+    return { name, data: decryptFileData(enc, key) };
+  }
+
+  async deleteAttachment(id: string, attachmentId: string): Promise<void> {
+    await this.restore();
+    await this.existing(id);
+    await this.request('DELETE', `/ciphers/${id}/attachment/${attachmentId}`);
+    await this.refreshCipher(id);
+  }
+
+  private async refreshCipher(id: string) {
+    const saved = await this.request<WireCipher>('GET', `/ciphers/${id}`);
+    await this.commit((w) => {
+      const i = w.ciphers.findIndex((c) => c.id === id);
+      if (i >= 0) w.ciphers[i] = saved;
+    });
   }
 
   private async existing(id: string): Promise<{ wire: WireSync; cipher: WireCipher }> {

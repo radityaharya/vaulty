@@ -30,6 +30,9 @@ export type Req =
   | { t: 'saveFolder'; id: string | null; name: string }
   | { t: 'deleteFolder'; id: string }
   | { t: 'totp'; id: string }
+  | { t: 'addAttachment'; id: string; fileName: string; data: string }
+  | { t: 'getAttachment'; id: string; attachmentId: string }
+  | { t: 'deleteAttachment'; id: string; attachmentId: string }
   | { t: 'pkRequest'; req: string }
   | { t: 'pkDecide'; req: string; action: 'approve' | 'cancel' | 'fallback'; cipherId: string | null; credentialId: string | null }
   | { t: 'generate'; kind: 'password'; opts: PasswordOptions }
@@ -209,6 +212,11 @@ export function parseReq(raw: unknown): Req | null {
       const a = m.cipherId === null || isStr(m.cipherId), b = m.credentialId === null || isStr(m.credentialId);
       return ok && a && b ? { t: 'pkDecide', req: m.req as string, action: m.action as 'approve', cipherId: m.cipherId as string | null, credentialId: m.credentialId as string | null } : null;
     }
+    case 'addAttachment':
+      return isStr(m.id) && isStr(m.fileName) && m.fileName.length > 0 && m.fileName.length <= 255 && isStr(m.data) && m.data.length <= 40_000_000
+        ? { t: 'addAttachment', id: m.id, fileName: m.fileName, data: m.data } : null;
+    case 'getAttachment': case 'deleteAttachment':
+      return isStr(m.id) && isStr(m.attachmentId) ? ({ t: m.t, id: m.id, attachmentId: m.attachmentId } as Req) : null;
     case 'cipher':
       return isStr(m.id) ? { t: 'cipher', id: m.id } : null;
     case 'unlock':

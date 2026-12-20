@@ -61,4 +61,8 @@ export function decryptOrgKey(encOrgKey: string, privateKey: Uint8Array): Uint8A
   return PureCrypto.rsa_decrypt_data(fromB64(body.split('|')[0]!), privateKey);
 }
 
+/** Attachment bytes are encrypted with their own key, which is wrapped by the item key (SDK file-data format). */
+export const encryptFileData = (plain: Uint8Array, key: Uint8Array): Uint8Array => PureCrypto.symmetric_encrypt_filedata(plain, key);
+export const decryptFileData = (enc: Uint8Array, key: Uint8Array): Uint8Array => PureCrypto.symmetric_decrypt_filedata(enc, key);
+
 export const newGuid = (): string => PureCrypto.new_guid();

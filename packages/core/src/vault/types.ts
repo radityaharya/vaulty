@@ -48,8 +48,10 @@ export interface WireCipher {
   sshKey: null | { privateKey: string | null; publicKey: string | null; keyFingerprint: string | null };
   fields: WireField[] | null;
   passwordHistory: { password: string | null; lastUsedDate: string }[] | null;
-  attachments?: unknown[] | null;
+  attachments?: WireAttachment[] | null;
 }
+export interface WireAttachment { id: string; fileName: string | null; key: string | null; size?: string | number | null; sizeName?: string | null; url?: string | null }
+export interface AttachmentView { id: string; fileName: string; size: number; sizeName: string }
 export interface WireFolder { id: string; name: string | null; revisionDate: string }
 export interface WireCollection {
   id: string; organizationId: string; name: string | null; externalId?: string | null;
@@ -110,6 +112,7 @@ export interface CipherView {
   sshKey?: { privateKey: string; publicKey: string; keyFingerprint: string };
   fields: FieldView[];
   passwordHistory: { password: string; lastUsedDate: string }[];
+  attachments: AttachmentView[];
   /** True if decryption failed for this item. */
   decryptError?: boolean;
 }

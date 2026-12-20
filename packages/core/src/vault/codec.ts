@@ -47,6 +47,8 @@ function decFido2(f: WireFido2, key: Uint8Array): Fido2View {
   };
 }
 
+const safeDec = (v: string, key: Uint8Array) => { try { return decryptString(v, key); } catch { return '[unreadable name]'; } };
+
 export function decryptCipher(w: WireCipher, ring: KeyRing): CipherView {
   const base = {
     id: w.id,
@@ -73,6 +75,12 @@ export function decryptCipher(w: WireCipher, ring: KeyRing): CipherView {
       })),
       passwordHistory: (w.passwordHistory ?? []).map((h) => ({
         password: dec(h.password, key), lastUsedDate: h.lastUsedDate,
+      })),
+      attachments: (w.attachments ?? []).map((a) => ({
+        id: a.id,
+        fileName: a.fileName ? safeDec(a.fileName, key) : 'attachment',
+        size: Number(a.size ?? 0) || 0,
+        sizeName: a.sizeName ?? '',
       })),
     };
     if (w.login) {
@@ -103,7 +111,7 @@ export function decryptCipher(w: WireCipher, ring: KeyRing): CipherView {
     }
     return view;
   } catch (e) {
-    return { ...base, name: '[decryption failed]', notes: '', fields: [], passwordHistory: [], decryptError: true };
+    return { ...base, name: '[decryption failed]', notes: '', fields: [], passwordHistory: [], attachments: [], decryptError: true };
   }
 }
 

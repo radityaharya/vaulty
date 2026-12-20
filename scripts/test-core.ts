@@ -20,6 +20,22 @@ ok(generateTotp(`otpauth://totp/x:y?secret=${secrets[0]}&issuer=x`, 59000).code 
 const steam = generateTotp('steam://JBSWY3DPEHPK3PXP', 59000).code;
 ok(/^[23456789BCDFGHJKMNPQRTVWXY]{5}$/.test(steam), 'Steam code is 5 chars of the Steam alphabet', steam);
 
+// Independent Steam Guard: HMAC-SHA1 over the 30 s counter, dynamic truncation, then 5 base-26-ish digits of the Steam alphabet.
+import { createHmac } from 'node:crypto';
+function steamRef(b32: string, t: number) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = '';
+  for (const c of b32) bits += A.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from(Array.from({ length: bits.length >> 3 }, (_, i) => parseInt(bits.slice(i * 8, i * 8 + 8), 2)));
+  const ctr = Buffer.alloc(8); ctr.writeBigUInt64BE(BigInt(Math.floor(t / 30000)));
+  const h = createHmac('sha1', key).update(ctr).digest(); const o = h[h.length - 1]! & 15;
+  let v = h.readUInt32BE(o) & 0x7fffffff; const S = '23456789BCDFGHJKMNPQRTVWXY'; let out = '';
+  for (let i = 0; i < 5; i++) { out += S[v % S.length]; v = Math.floor(v / S.length); }
+  return out;
+}
+let sm = 0;
+for (const s of secrets) for (let i = 0; i < 100; i++) { const t = 1_700_000_000_000 + i * 7_919_000; if (generateTotp(`steam://${s}`, t).code !== steamRef(s, t)) sm++; }
+ok(sm === 0, 'Steam code == independent Steam Guard implementation (300 samples)', sm);
+
 for (const len of [8, 20, 64, 128]) ok(generatePassword({ ...DEFAULT_PASSWORD, length: len }).length === len, `password length ${len}`);
 const digitsOnly = generatePassword({ ...DEFAULT_PASSWORD, length: 30, lowercase: false, uppercase: false, special: false });
 ok(/^\d{30}$/.test(digitsOnly), 'numbers-only password', digitsOnly);

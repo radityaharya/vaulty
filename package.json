@@ -12,6 +12,7 @@
     "build": "bun run --filter '*' build",
     "build:ext": "bun run --filter @vaulty/extension build",
     "compile": "bun run --filter '*' compile",
+    "test": "bun run --filter @vaulty/extension test",
     "zip": "bun run --filter @vaulty/extension zip"
   },
   "devDependencies": {

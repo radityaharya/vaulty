@@ -34,6 +34,7 @@ Requires [bun](https://bun.sh).
 bun install
 bun run build      # -> apps/extension/.output/chrome-mv3
 bun run compile    # tsc --noEmit
+bun run test       # unit tests (URL matching)
 ```
 
 Load `apps/extension/.output/chrome-mv3` as an unpacked extension.

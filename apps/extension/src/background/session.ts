@@ -1,7 +1,7 @@
 import { ApiClient, ApiError, InvalidGrantError, TwoFactorRequiredError, TwoFactorProvider, type TwoFactorInput } from '@vaulty/core/api/client';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEmail, serverAuthHash, unlockUserKey, type KdfConfig } from '@vaulty/core/crypto';
-import { fromB64, toB64, fromUtf8 } from '@vaulty/core/b64';
+import { fromB64, toB64 } from '@vaulty/core/b64';
 import { decryptCipher, encryptCipher, type KeyRing } from '@vaulty/core/vault/codec';
 import { encryptString, encryptFileData, decryptFileData, newCipherKey, unwrapKey, wrapKey } from '@vaulty/core/crypto';
 import { itemKey } from '@vaulty/core/vault/codec';
@@ -15,9 +15,9 @@ import {
   getLocal, getSession, getSettings, removeLocal, removeSession, setLocal, setSession, type Account,
 } from '@/lib/storage';
 
-export type Status = 'loggedOut' | 'locked' | 'unlocked';
+type Status = 'loggedOut' | 'locked' | 'unlocked';
 
-export type LoginResult =
+type LoginResult =
   | { ok: true }
   | { ok: false; twoFactor: { providers: number[]; data: Record<string, any> } };
 
@@ -668,4 +668,3 @@ class SessionManager {
 }
 
 export const session = new SessionManager();
-export { fromUtf8 };

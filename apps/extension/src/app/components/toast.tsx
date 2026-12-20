@@ -1,7 +1,6 @@
 import { Toaster as Sonner, toast as sonner } from 'sonner';
 
 export const toast = (message: string) => sonner(message, { duration: 1800 });
-export const toastError = (message: string) => sonner.error(message, { duration: 4000 });
 
 export function Toaster() {
   return (

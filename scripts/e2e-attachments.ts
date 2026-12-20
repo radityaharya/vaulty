@@ -51,7 +51,7 @@ await page.waitForSelector('[data-testid=attachment-row]', { timeout: 15000 });
 const rowText = await page.$eval('[data-testid=attachment-row]', (e) => e.textContent ?? '');
 ok(rowText.includes('note ünï.txt'), 'uploaded file appears with its decrypted (unicode) name', rowText);
 ok(/\d+(\.\d+)? ?(bytes|B|KB)/i.test(rowText), 'size is shown', rowText);
-await page.screenshot({ path: `${OUT}24-attachments.png` });
+await page.screenshot({ path: `${OUT}attachments.png` });
 
 // ---- what the server actually holds
 const tok = (await page.evaluate(() => chrome.storage.session.get('accessToken'))).accessToken as string;

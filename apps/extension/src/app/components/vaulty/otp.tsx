@@ -1,16 +1,4 @@
-import { useEffect, useState } from "react"
 import { cn } from "@vaulty/ui/lib/utils"
-
-/** Seconds left in the current TOTP window. Re-renders once per second. */
-export function useTotpRemaining(period = 30) {
-  const calc = () => period - (Math.floor(Date.now() / 1000) % period)
-  const [left, setLeft] = useState(calc)
-  useEffect(() => {
-    const id = setInterval(() => setLeft(calc()), 1000)
-    return () => clearInterval(id)
-  }, [period])
-  return left
-}
 
 interface OtpRingProps { remaining: number; period?: number; size?: number; className?: string; showSeconds?: boolean }
 

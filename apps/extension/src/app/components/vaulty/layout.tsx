@@ -4,11 +4,6 @@ import { cn } from "@vaulty/ui/lib/utils"
 
 export type Section = "vault" | "generate" | "health" | "settings"
 
-/** Fixed popup frame. Chrome caps popups at 800×600; we use 400×600 single, 760×600 two-pane. */
-export function PopupShell({ twoPane, children }: { twoPane?: boolean; children: ReactNode }) {
-  return <div className={cn("relative flex h-[600px] overflow-hidden bg-background text-foreground", twoPane ? "w-[760px]" : "w-[400px] flex-col")}>{children}</div>
-}
-
 const NAV = [
   { id: "vault", label: "Vault", icon: Vault },
   { id: "generate", label: "Generate", icon: WandSparkles },
@@ -50,14 +45,5 @@ export function Rail({ active, healthIssues = 0, onNavigate, onLock }: { active:
       <button aria-label="Settings" onClick={() => onNavigate("settings")} className="flex size-10 items-center justify-center rounded-[11px] text-[#A9A496] hover:bg-[#2A2720]"><Settings2 className="size-[18px]" /></button>
       <button aria-label="Lock vault" onClick={onLock} className="flex size-10 items-center justify-center rounded-[11px] text-[#A9A496] hover:bg-[#2A2720]"><Lock className="size-[17px]" /></button>
     </nav>
-  )
-}
-
-/** In-page prompt card (OTP, passkey, save login). Mount inside a closed shadow root at top-right. */
-export function PromptShell({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <section role="dialog" className={cn("fixed right-3 top-3 z-[2147483647] w-[336px] rounded-2xl bg-background p-3 text-foreground shadow-float ring-1 ring-border", className)}>
-      {children}
-    </section>
   )
 }

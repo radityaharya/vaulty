@@ -20,7 +20,7 @@ interface Active {
 const active = new Map<string, Active>();
 
 /** rpId must be the page's host or a registrable parent of it, and never a public suffix like "com". */
-export function validRpId(rpId: string, host: string): boolean {
+function validRpId(rpId: string, host: string): boolean {
   if (!/^[a-z0-9.-]+$/i.test(rpId)) return false;
   const rp = rpId.toLowerCase(), h = host.toLowerCase();
   if (rp !== h && !h.endsWith(`.${rp}`)) return false;

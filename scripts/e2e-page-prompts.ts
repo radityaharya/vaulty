@@ -122,7 +122,7 @@ const open = async (url: string, w = 700, h = 420) => {
   const prompt = await waitFor(cdp, 'prompt', 'DIV', 8000);
   ok(!!prompt, 'save prompt appears after submitting a new login');
   await sleep(300);
-  writeFileSync(`${OUT}13-save-prompt-hostile.png`, (await page.screenshot({ type: 'png' })) as Uint8Array);
+  writeFileSync(`${OUT}save-prompt.png`, (await page.screenshot({ type: 'png' })) as Uint8Array);
   await clickShadow(page, cdp, 'primary', 'BUTTON');
   await sleep(1500);
   const l = (await send(ext, { t: 'list' })).data;

@@ -88,7 +88,7 @@ const typeCode = async (code: string) => { await page.type('#code', code); await
 await startLogin();
 const labels = await page.$$eval('button', (bs) => bs.map((b) => b.textContent?.trim()));
 ok(labels.includes('Email me a code') && ['use yubikey', 'use security key', 'use a recovery code'].every((l) => labels.map((x) => x?.toLowerCase()).includes(l)), 'login offers Email, YubiKey, Security key and Recovery code', labels);
-await page.screenshot({ path: `${OUT}25-2fa-methods.png` });
+await page.screenshot({ path: `${OUT}two-factor-methods.png` });
 
 // 2. YubiKey: wrong first, then right
 ok(await pickMethod('YubiKey'), 'YubiKey tab is selectable');
@@ -99,7 +99,7 @@ ok(!(await send(page, { t: 'list' })).ok && badMsg.length > 0, 'a bad YubiKey OT
 await pickMethod('YubiKey');
 await page.$eval('#code', (e) => ((e as HTMLInputElement).value = ''));
 await page.click('#code', { clickCount: 3 });
-await page.screenshot({ path: `${OUT}26-2fa-yubikey.png` });
+await page.screenshot({ path: `${OUT}two-factor-yubikey.png` });
 await typeCode(yubiOtp(KEY_ID, 2));
 ok(await unlocked(), 'valid YubiKey OTP unlocks the vault');
 const replay = yubiOtp(KEY_ID, 2);
@@ -165,7 +165,7 @@ browser.on('targetcreated', async (t) => {
 });
 const launched = await pickMethod('Security key');
 ok(launched, 'Security key tab is selectable');
-await page.screenshot({ path: `${OUT}27-2fa-webauthn.png` });
+await page.screenshot({ path: `${OUT}two-factor-security-key.png` });
 await page.click('[data-testid=tf-launch]');
 const waUnlocked = await unlocked(15000);
 if (!waUnlocked) {

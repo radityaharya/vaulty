@@ -92,7 +92,7 @@ for (const n of names) {
   const clip = { x: x1 + 10, y: y1 + 10, width: x3 - x1 - 20, height: y3 - y1 - 20 }; // inside the 10px corner radius, so page background never shows through
   const png = (await page.screenshot({ clip, type: 'png' })) as Uint8Array;
   pixels[n] = createHash('sha256').update(png).digest('hex');
-  writeFileSync(`${OUT}12-inline-menu-${n}.png`, (await page.screenshot({ clip: { x: 0, y: 0, width: 700, height: 420 }, type: 'png' })) as Uint8Array);
+  if (n === 'normal' || n === 'hostile') writeFileSync(`${OUT}inline-menu${n === 'hostile' ? '-hostile-page' : ''}.png`, (await page.screenshot({ clip: { x: 0, y: 0, width: 700, height: 420 }, type: 'png' })) as Uint8Array);
 
   // keyboard: arrow + enter fills username and password
   await page.keyboard.press('ArrowDown');

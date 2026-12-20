@@ -1,6 +1,5 @@
 import type { TwoFactorInput } from '@vaulty/core/api/client';
 import type { Settings } from './storage';
-import type { VaultView } from '@vaulty/core/vault/types';
 import { CARD_KEYS, IDENTITY_KEYS, type IdentityKey } from '@vaulty/core/vault/types';
 import type { PassphraseOptions, PasswordOptions } from '@vaulty/core/generator';
 
@@ -103,7 +102,7 @@ export interface HealthData { items: HealthItem[]; checkedExposed: boolean; chec
 
 export interface SiteMatches { host: string; ids: string[] }
 
-export interface AccountInfo { email: string; serverUrl: string }
+interface AccountInfo { email: string; serverUrl: string }
 export interface StatusInfo { status: Status; account: AccountInfo | null }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
@@ -263,5 +262,3 @@ export async function send<T = unknown>(req: Req): Promise<T> {
   if (!res.ok) throw new Error(res.error);
   return res.data;
 }
-
-export type { VaultView };

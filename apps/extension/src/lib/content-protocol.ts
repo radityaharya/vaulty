@@ -1,4 +1,4 @@
-import type { Status, TotpInfo } from './messages';
+import type { Status } from './messages';
 import type { Settings } from './storage';
 
 /** Passkey requests the page's MAIN-world script relays. Everything here comes from an untrusted page. */
@@ -35,7 +35,6 @@ export type CReq =
 export interface CState { status: Status; autofillMenu: boolean; savePrompt: boolean; theme: Settings['theme'] }
 export interface CMatch { id: string; name: string; username: string; hasTotp: boolean; reprompt: boolean }
 export interface CPending { mode: 'new' | 'update'; host: string; username: string; name: string; existingName: string | null }
-export type { TotpInfo };
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const B64U = /^[A-Za-z0-9_-]*$/;

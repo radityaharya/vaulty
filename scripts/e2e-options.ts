@@ -73,10 +73,8 @@ ok((await settings()).surface === 'sidepanel', 'toolbar surface setting persists
 await opt.click('[role=radiogroup][aria-label="Toolbar button opens"] [role=radio]:nth-child(1)'); await sleep(250);
 await opt.click('[role=radiogroup][aria-label="Theme"] [role=radio]:nth-child(3)'); await sleep(300);
 ok(await opt.evaluate(() => document.documentElement.classList.contains('dark')), 'manual dark theme applies on the options page immediately');
-await opt.screenshot({ path: `${OUT}22-options-dark.png` });
 await opt.click('[role=radiogroup][aria-label="Theme"] [role=radio]:nth-child(2)'); await sleep(300);
 ok(await opt.evaluate(() => !document.documentElement.classList.contains('dark')), 'manual light theme applies');
-await opt.screenshot({ path: `${OUT}22-options-light.png` });
 const sc = await opt.$$eval('kbd', (k) => k.map((x) => x.textContent));
 ok(sc.length >= 1, 'shortcuts are listed from chrome.commands', sc);
 await opt.select('select[aria-label="Lock timeout"]', '15');
@@ -112,11 +110,11 @@ await send(ext, { t: 'setSettings', patch: { theme: 'system' } });
 await lockedPage.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
 await sleep(300);
 ok(await lockedPage.evaluate(() => document.documentElement.classList.contains('dark')), 'system theme follows prefers-color-scheme: dark');
-await lockedPage.screenshot({ path: `${OUT}23-unlock-dark.png` });
+await lockedPage.screenshot({ path: `${OUT}unlock-dark.png` });
 await lockedPage.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
 await sleep(300);
 ok(await lockedPage.evaluate(() => !document.documentElement.classList.contains('dark')), 'and back to light');
-await lockedPage.screenshot({ path: `${OUT}23-unlock-light.png` });
+await lockedPage.screenshot({ path: `${OUT}unlock-light.png` });
 ok((await lockedPage.$eval('[data-testid=auth-subtitle]', (e) => e.textContent)) === seed.email, 'unlock screen shows the account email');
 
 // ---- the lock-timeout alarm really fires (unpacked extensions have no minimum alarm delay)

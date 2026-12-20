@@ -21,6 +21,9 @@ function totp(secret: string, t = Date.now()) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
+// seed.ts just spent the current window's code, and Vaultwarden refuses a code twice.
+await new Promise((r) => setTimeout(r, 30000 - (Date.now() % 30000) + 1000));
+
 const api = new ApiClient(seed.server);
 const kdf = await api.prelogin(seed.email);
 const mk = deriveMasterKey(seed.password, seed.email, kdf);

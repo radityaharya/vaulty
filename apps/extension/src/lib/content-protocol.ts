@@ -23,7 +23,8 @@ export type CReq =
   | { c: 'totp'; id: string }
   | { c: 'captured'; username: string; password: string }
   | { c: 'pending' }
-  | { c: 'savePending' }
+  | { c: 'savePending'; name?: string }
+  | { c: 'neverSave' }
   | { c: 'dismissPending' }
   | { c: 'generate' }
   | { c: 'openVault' }
@@ -33,7 +34,7 @@ export type CReq =
 
 export interface CState { status: Status; autofillMenu: boolean; savePrompt: boolean; theme: Settings['theme'] }
 export interface CMatch { id: string; name: string; username: string; hasTotp: boolean; reprompt: boolean }
-export interface CPending { mode: 'new' | 'update'; host: string; username: string; existingName: string | null }
+export interface CPending { mode: 'new' | 'update'; host: string; username: string; name: string; existingName: string | null }
 export type { TotpInfo };
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
@@ -70,8 +71,10 @@ export function parseCReq(raw: unknown): CReq | null {
   if (!raw || typeof raw !== 'object') return null;
   const m = raw as Record<string, unknown>;
   switch (m.c) {
-    case 'state': case 'pending': case 'savePending': case 'dismissPending': case 'generate': case 'openVault':
+    case 'state': case 'pending': case 'neverSave': case 'dismissPending': case 'generate': case 'openVault':
       return { c: m.c };
+    case 'savePending':
+      return m.name === undefined ? { c: 'savePending' } : text(m.name, 200) ? { c: 'savePending', name: m.name } : null;
     case 'matches':
       return m.kind === 'login' || m.kind === 'otp' ? { c: 'matches', kind: m.kind } : null;
     case 'fill': case 'totp':
@@ -89,9 +92,10 @@ export function parseCReq(raw: unknown): CReq | null {
 }
 
 /** Background -> content script. Sent only by our own background (checked via sender.id). */
-export type BgToContent = { v: 'open-menu' } | { v: 'fill-generated' };
+export type BgToContent = { v: 'open-menu' } | { v: 'fill-generated' } | { v: 'fill-login'; id: string };
 export function parseBgToContent(raw: unknown): BgToContent | null {
   if (!raw || typeof raw !== 'object') return null;
-  const v = (raw as { v?: unknown }).v;
+  const { v, id } = raw as { v?: unknown; id?: unknown };
+  if (v === 'fill-login') return typeof id === 'string' && id.length <= 64 ? { v, id } : null;
   return v === 'open-menu' || v === 'fill-generated' ? { v } : null;
 }

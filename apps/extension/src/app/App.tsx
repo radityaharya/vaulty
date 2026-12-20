@@ -9,6 +9,9 @@ import { Toaster } from './components/toast';
 import { Login } from './screens/Login';
 import { Unlock } from './screens/Unlock';
 import { Vault } from './screens/Vault';
+import { Generate } from './screens/Generate';
+import { Health } from './screens/Health';
+import { SettingsScreen } from './screens/SettingsScreen';
 
 const root = createRootRoute({ component: Outlet });
 const index = createRoute({ getParentRoute: () => root, path: '/', component: () => <Vault /> });
@@ -27,15 +30,20 @@ const create = createRoute({
   path: '/new/$type',
   component: function NewRoute() { return <Vault mode="new" newType={Number(create.useParams().type)} />; },
 });
-const routeTree = root.addChildren([index, item, edit, create]);
+const generate = createRoute({ getParentRoute: () => root, path: '/generate', component: Generate });
+const health = createRoute({ getParentRoute: () => root, path: '/health', component: Health });
+const settingsRoute = createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsScreen });
+const routeTree = root.addChildren([index, item, edit, create, generate, health, settingsRoute]);
 
 const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/'] }), defaultPreload: false });
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
-function Gate() {
+function Gate({ popup }: { popup: boolean }) {
   const status = useQuery(statusQ);
   const settings = useQuery(settingsQ);
   useTheme(settings.data?.theme ?? 'system');
+  const twoPane = !!settings.data?.twoPane && status.data?.status === 'unlocked';
+  useEffect(() => { if (popup) document.body.classList.toggle('two-pane', twoPane); }, [popup, twoPane]);
   if (status.isPending) return <div className="grid h-full place-items-center"><Loader2 className="text-muted-foreground animate-spin" /></div>;
   const s = status.data?.status;
   if (s === 'loggedOut') return <Login />;
@@ -43,13 +51,13 @@ function Gate() {
   return <RouterProvider router={router} />;
 }
 
-export function App() {
+export function App({ popup = false }: { popup?: boolean }) {
   useEffect(() => startLiveSync(), []);
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <div className="h-full">
-          <Gate />
+          <Gate popup={popup} />
           <Toaster />
         </div>
       </TooltipProvider>

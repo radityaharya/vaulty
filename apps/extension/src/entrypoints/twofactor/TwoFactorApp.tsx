@@ -45,15 +45,15 @@ export function TwoFactorApp() {
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-      <Brand size={40} />
+      <Brand size={44} />
       <div>
-        <h1 className="text-base font-semibold tracking-tight">Use your security key</h1>
+        <h1 className="font-display text-[22px] font-bold leading-tight">Use your security key</h1>
         <p className="text-muted-foreground mt-1 text-xs">Insert or tap your key when your browser asks.</p>
       </div>
       {src ? (
         <iframe ref={frame} title="Security key" src={src} allow={`publickey-credentials-get ${new URL(req!.serverUrl).origin}`} className="h-16 w-64 border-0" />
       ) : !error && <Loader2 className="text-muted-foreground animate-spin" />}
-      {error && <p role="alert" className="text-destructive max-w-xs text-xs">{error}</p>}
+      {error && <p role="alert" className="text-destructive-text max-w-xs text-xs">{error}</p>}
       <Button variant="ghost" size="sm" onClick={() => void send({ t: 'tfWebauthnResult', id: req?.id ?? '', token: null, error: 'Cancelled' }).finally(() => window.close())}>
         <KeyRound />Cancel
       </Button>

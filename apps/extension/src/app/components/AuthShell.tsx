@@ -1,29 +1,80 @@
-import { Settings } from 'lucide-react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Eye, EyeOff, KeyRound, Settings } from 'lucide-react';
+import { cn } from '@vaulty/ui/lib/utils';
 
-export function Brand({ size = 40 }: { size?: number }) {
-  return <img src="/icon.svg" width={size} height={size} alt="" className="rounded-[22%] shadow-sm" draggable={false} />;
+/** Ink tile with the lime key, the one logo mark used on every surface. */
+export function Brand({ size = 30, className }: { size?: number; className?: string }) {
+  return (
+    <span aria-hidden className={cn('flex shrink-0 items-center justify-center rounded-[9px] bg-tile text-brand', className)} style={{ width: size, height: size }}>
+      <KeyRound style={{ width: size * 0.5, height: size * 0.5 }} />
+    </span>
+  );
 }
 
-/** Shared frame for logged-out and locked screens: one narrow column, centred, identical in popup, side panel and approval window. */
-export function AuthShell({ title, subtitle, onSubmit, children }: {
-  title: string; subtitle?: string; onSubmit: (e: React.FormEvent) => void; children: React.ReactNode;
-}) {
+export const openSettings = () => void chrome.runtime.openOptionsPage();
+
+/** Label, field and error, wired together so screen readers announce the problem. */
+export function FormField({ id, label, aside, error, children }: { id: string; label: string; aside?: ReactNode; error?: string; children: ReactNode }) {
   return (
-    <div className="relative flex min-h-full flex-col items-center justify-center px-6 py-8">
-      <button
-        type="button" aria-label="Settings" title="Settings" onClick={() => void chrome.runtime.openOptionsPage()}
-        className="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring absolute top-3 right-3 grid size-8 place-items-center rounded-md transition-colors outline-none focus-visible:ring-2"
-      ><Settings size={16} /></button>
-      <form onSubmit={onSubmit} className="animate-in-fast flex w-full max-w-[320px] flex-col gap-5">
-        <div className="flex flex-col items-center gap-2.5 text-center">
-          <Brand />
-          <div>
-            <h1 className="text-[17px] leading-tight font-semibold tracking-tight">{title}</h1>
-            {subtitle && <p data-testid="auth-subtitle" className="text-muted-foreground mt-1 truncate text-xs">{subtitle}</p>}
-          </div>
-        </div>
-        {children}
-      </form>
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between">
+        <label htmlFor={id} className="text-xs font-semibold">{label}</label>
+        {aside}
+      </div>
+      {children}
+      {error && <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-destructive-text">{error}</p>}
     </div>
+  );
+}
+
+/** Bordered field with a trailing slot. The border and lime halo follow focus anywhere inside. */
+export function FieldShell({ className, children, invalid }: { className?: string; children: ReactNode; invalid?: boolean }) {
+  return (
+    <div className={cn('field-focus flex h-10 items-center gap-2 rounded-lg border bg-card pl-3 pr-1.5 transition-[border-color,box-shadow] duration-120', invalid ? 'border-destructive-text' : 'border-input', className)}>
+      {children}
+    </div>
+  );
+}
+
+const bare = 'h-full min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground';
+
+export function PasswordInput({ className, ...props }: Omit<ComponentProps<'input'>, 'type'>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <FieldShell invalid={props['aria-invalid'] === true || props['aria-invalid'] === 'true'}>
+      <input {...props} type={shown ? 'text' : 'password'} spellCheck={false} className={cn(bare, className)} />
+      <button type="button" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}
+        className="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+        {shown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+      </button>
+    </FieldShell>
+  );
+}
+
+export function TextInput({ className, ...props }: ComponentProps<'input'>) {
+  return (
+    <FieldShell className="pr-3" invalid={props['aria-invalid'] === true || props['aria-invalid'] === 'true'}>
+      <input {...props} className={cn(bare, className)} />
+    </FieldShell>
+  );
+}
+
+/** Frame for logged-out and locked screens. Popup, side panel and approval window all show the same column. */
+export function AuthFrame({ children }: { children: ReactNode }) {
+  return <div className="animate-in-fast relative mx-auto flex h-full min-h-[600px] w-full max-w-[420px] flex-col">{children}</div>;
+}
+
+export function AuthHeader({ right }: { right?: ReactNode }) {
+  return (
+    <header className="flex items-center gap-[9px] pl-4 pr-3.5 pt-3.5">
+      <Brand />
+      <span className="font-display text-[17px] font-bold">Vaulty</span>
+      <span className="flex-1" />
+      {right ?? (
+        <button type="button" aria-label="Settings" onClick={openSettings} className="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+          <Settings className="size-4" />
+        </button>
+      )}
+    </header>
   );
 }

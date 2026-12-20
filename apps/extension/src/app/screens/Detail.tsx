@@ -1,30 +1,34 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ArrowLeft, Download, File as FileIcon, Fingerprint, Loader2, MoreHorizontal, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, Download, ExternalLink, File as FileIcon, KeyRound, Loader2, MoreHorizontal, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from 'lucide-react';
 import { send } from '@/lib/messages';
 import { Button } from '@vaulty/ui/primitives/button';
-import { Skeleton } from '@vaulty/ui/primitives/skeleton';
 import { Badge } from '@vaulty/ui/primitives/badge';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@vaulty/ui/primitives/dropdown-menu';
+import { Skeleton } from '@vaulty/ui/primitives/skeleton';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@vaulty/ui/primitives/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@vaulty/ui/primitives/dialog';
+import { CipherType, type CipherView } from '@vaulty/core/vault/types';
+import { cipherQ, listQ, siteQ } from '../lib/queries';
+import { typeLabel } from '../lib/format';
+import { useCopy } from '../lib/use-settings';
+import { meterValue } from '../lib/health';
 import { toast } from '../components/toast';
 import { TotpField } from '../components/TotpField';
-import { CipherType, type CipherView } from '@vaulty/core/vault/types';
-import { cipherQ, listQ } from '../lib/queries';
-import { typeLabel } from '../lib/format';
 import { ItemIcon } from '../components/ItemIcon';
-import { Field } from '../components/Field';
+import { FieldGroup, FieldRow } from '../components/vaulty/field-group';
+import { StrengthMeter } from '../components/vaulty/strength-meter';
 
-function Section({ title, children }: { title?: string; children: React.ReactNode }) {
-  return (
-    <section className="border-border bg-card rounded-xl border py-1">
-      {title && <h3 className="text-muted-foreground px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wide uppercase">{title}</h3>}
-      {children}
-    </section>
-  );
+export async function fillOnSite(id: string) {
+  try {
+    await send({ t: 'fillTab', id });
+    // The popup is in the way of the page it just filled; a side panel or tab stays open.
+    if (chrome.extension.getViews({ type: 'popup' }).includes(window)) window.close();
+    else toast('Filled');
+  } catch (e) { toast(e instanceof Error ? e.message : 'Could not fill'); }
 }
 
+const fmtDate = (d: string) => new Date(d).toLocaleDateString(undefined, { dateStyle: 'medium' });
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 function bytesToB64(buf: ArrayBuffer): string {
@@ -32,6 +36,39 @@ function bytesToB64(buf: ArrayBuffer): string {
   let s = '';
   for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
   return btoa(s);
+}
+
+function Value({ label, value, secret, mono, multiline }: { label: string; value: string; secret?: boolean; mono?: boolean; multiline?: boolean }) {
+  const copy = useCopy();
+  if (!value) return null;
+  return <FieldRow label={label} value={value} secret={secret ? value : undefined} mono={mono} multiline={multiline} onCopy={() => copy(value, label || 'Note')} />;
+}
+
+function Group({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <section>
+      {title && <h3 className="mb-1.5 px-1 text-[11.5px] font-semibold text-muted-foreground">{title}</h3>}
+      <FieldGroup>{children}</FieldGroup>
+    </section>
+  );
+}
+
+function Website({ uri, label }: { uri: string; label: string }) {
+  const copy = useCopy();
+  const web = /^https?:\/\//.test(uri);
+  return (
+    <FieldRow label={label} onCopy={web ? undefined : () => copy(uri, label)}
+      value={web ? <a className="text-brand-text underline underline-offset-2" href={uri} target="_blank" rel="noreferrer noopener">{uri.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a> : uri}
+      trailing={web && <a href={uri} target="_blank" rel="noreferrer noopener" aria-label={`Open ${label}`} className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"><ExternalLink className="size-3.5" /></a>} />
+  );
+}
+
+function Password({ c }: { c: CipherView }) {
+  const copy = useCopy();
+  const value = c.login!.password;
+  const strength = useQuery({ queryKey: ['strength', c.id, c.revisionDate], queryFn: () => send<number>({ t: 'strength', id: c.id }), enabled: !!value });
+  if (!value) return null;
+  return <FieldRow label="Password" secret={value} aside={strength.data !== undefined && <StrengthMeter value={meterValue(strength.data)} />} onCopy={() => copy(value, 'Password')} />;
 }
 
 function Attachments({ c }: { c: CipherView }) {
@@ -67,13 +104,13 @@ function Attachments({ c }: { c: CipherView }) {
 
   if (!c.attachments.length && (trashed || !c.edit)) return null;
   return (
-    <Section title="Attachments">
+    <Group title="Attachments">
       {c.attachments.map((a) => (
-        <div key={a.id} data-testid="attachment-row" className="flex items-center gap-3 px-3 py-2">
-          <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg"><FileIcon size={15} /></span>
+        <div key={a.id} data-testid="attachment-row" className="flex items-center gap-3 py-[9px] pl-3.5 pr-2">
+          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-secondary"><FileIcon className="size-3.5" /></span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium">{a.fileName}</p>
-            <p className="text-muted-foreground text-xs">{a.size > 0 ? fmtSize(a.size) : a.sizeName}</p>
+            <p className="truncate text-[13.5px] font-medium">{a.fileName}</p>
+            <p className="text-xs text-muted-foreground">{a.size > 0 ? fmtSize(a.size) : a.sizeName}</p>
           </div>
           <Button variant="ghost" size="icon" aria-label={`Download ${a.fileName}`} disabled={busy !== null} onClick={() => void download(a.id)}>
             {busy === a.id ? <Loader2 className="animate-spin" /> : <Download />}
@@ -87,90 +124,95 @@ function Attachments({ c }: { c: CipherView }) {
         </div>
       ))}
       {!trashed && c.edit && (
-        <div className="px-3 py-2">
+        <div className="px-3.5 py-2">
           <input ref={input} type="file" hidden data-testid="attachment-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
-          <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => input.current?.click()}>
+          <Button variant="ghost" size="sm" className="-ml-2" disabled={busy !== null} onClick={() => input.current?.click()}>
             {busy === 'upload' ? <Loader2 className="animate-spin" /> : <Paperclip />}Attach file
           </Button>
         </div>
       )}
-    </Section>
+    </Group>
   );
 }
 
 function Body({ c }: { c: CipherView }) {
+  const [history, setHistory] = useState(false);
+  const site = useQuery(siteQ);
   const l = c.login;
   const id = c.identity;
   const fullName = id ? [id.title, id.firstName, id.middleName, id.lastName].filter(Boolean).join(' ') : '';
   const address = id ? [id.address1, id.address2, id.address3, [id.postalCode, id.city].filter(Boolean).join(' '), id.state, id.country].filter(Boolean).join('\n') : '';
   return (
-    <div className="flex flex-col gap-3 px-4 pt-2 pb-4">
-      {c.type === CipherType.Login && l && (
-        <Section>
-          <Field label="Username" value={l.username} />
-          <Field label="Password" value={l.password} secret mono />
+    <div className="flex flex-col gap-2.5 px-4 pb-4">
+      {!c.deletedDate && site.data?.ids.includes(c.id) && (
+        <button type="button" onClick={() => void fillOnSite(c.id)} className="flex h-11 shrink-0 items-center justify-between rounded-lg bg-brand pl-4 pr-1.5 text-sm font-semibold text-brand-foreground">
+          Fill on {site.data.host}
+          <span className="grid size-8 place-items-center rounded-sm bg-[#16140F] text-brand"><ArrowRight className="size-3.5" /></span>
+        </button>
+      )}
+      {c.type === CipherType.Login && l && (l.username || l.password || l.totp || l.fido2Credentials.length > 0 || l.uris.length > 0) && (
+        <Group>
+          <Value label="Username" value={l.username} />
+          <Password c={c} />
           {l.totp && <TotpField id={c.id} />}
-          {l.uris.map((u, i) => <Field key={i} label={i === 0 ? 'Website' : `Website ${i + 1}`} value={u.uri} href={/^https?:\/\//.test(u.uri)} />)}
-        </Section>
-      )}
-      {c.type === CipherType.Card && c.card && (
-        <Section>
-          <Field label="Cardholder" value={c.card.cardholderName} />
-          <Field label="Brand" value={c.card.brand} />
-          <Field label="Number" value={c.card.number} secret mono />
-          <Field label="Expires" value={[c.card.expMonth, c.card.expYear].filter(Boolean).join(' / ')} />
-          <Field label="Security code" value={c.card.code} secret mono />
-        </Section>
-      )}
-      {c.type === CipherType.Identity && id && (
-        <Section>
-          <Field label="Name" value={fullName} />
-          <Field label="Email" value={id.email} />
-          <Field label="Phone" value={id.phone} />
-          <Field label="Company" value={id.company} />
-          <Field label="Address" value={address} multiline />
-          <Field label="Username" value={id.username} />
-          <Field label="SSN" value={id.ssn} secret mono />
-          <Field label="Passport" value={id.passportNumber} secret mono />
-          <Field label="License" value={id.licenseNumber} secret mono />
-        </Section>
-      )}
-      {c.type === CipherType.SshKey && c.sshKey && (
-        <Section>
-          <Field label="Public key" value={c.sshKey.publicKey} mono multiline />
-          <Field label="Fingerprint" value={c.sshKey.keyFingerprint} mono />
-          <Field label="Private key" value={c.sshKey.privateKey} secret mono multiline />
-        </Section>
-      )}
-      {c.type === CipherType.Login && l && l.fido2Credentials.length > 0 && (
-        <Section title="Passkeys">
           {l.fido2Credentials.map((f) => (
-            <div key={f.credentialId} data-testid="passkey-row" className="flex items-center gap-3 px-3 py-2">
-              <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg"><Fingerprint size={15} /></span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium">{f.userDisplayName || f.userName || 'Passkey'}</p>
-                <p className="text-muted-foreground truncate text-xs">{f.rpName || f.rpId} · {f.rpId}</p>
-              </div>
-              {f.creationDate && <span className="text-muted-foreground shrink-0 text-[11px]">{new Date(f.creationDate).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>}
+            <div key={f.credentialId} data-testid="passkey-row">
+              <FieldRow label="Passkey" leading={<span className="grid size-8 place-items-center rounded-md bg-brand text-brand-foreground"><KeyRound className="size-3.5" /></span>}
+                value={`${f.userDisplayName || f.userName || f.rpId} · ${f.rpId}${f.creationDate ? ` · ${fmtDate(f.creationDate)}` : ''}`} />
             </div>
           ))}
-        </Section>
+          {l.uris.map((u, i) => <Website key={i} label={i === 0 ? 'Website' : `Website ${i + 1}`} uri={u.uri} />)}
+        </Group>
       )}
-      <Attachments c={c} />
+      {c.type === CipherType.Card && c.card && (
+        <Group>
+          <Value label="Cardholder" value={c.card.cardholderName} />
+          <Value label="Brand" value={c.card.brand} />
+          <Value label="Number" value={c.card.number} secret />
+          <Value label="Expires" value={[c.card.expMonth, c.card.expYear].filter(Boolean).join(' / ')} />
+          <Value label="Security code" value={c.card.code} secret />
+        </Group>
+      )}
+      {c.type === CipherType.Identity && id && (
+        <Group>
+          <Value label="Name" value={fullName} />
+          <Value label="Email" value={id.email} />
+          <Value label="Phone" value={id.phone} />
+          <Value label="Company" value={id.company} />
+          <Value label="Address" value={address} multiline />
+          <Value label="Username" value={id.username} />
+          <Value label="SSN" value={id.ssn} secret />
+          <Value label="Passport" value={id.passportNumber} secret />
+          <Value label="License" value={id.licenseNumber} secret />
+        </Group>
+      )}
+      {c.type === CipherType.SshKey && c.sshKey && (
+        <Group>
+          <Value label="Public key" value={c.sshKey.publicKey} mono multiline />
+          <Value label="Fingerprint" value={c.sshKey.keyFingerprint} mono />
+          <Value label="Private key" value={c.sshKey.privateKey} secret multiline />
+        </Group>
+      )}
       {c.fields.length > 0 && (
-        <Section title="Custom fields">
-          {c.fields.map((f, i) => <Field key={i} label={f.name || 'Field'} value={f.value} secret={f.type === 1} />)}
-        </Section>
+        <Group title="Custom fields">
+          {c.fields.map((f, i) => f.type === 2
+            ? <FieldRow key={i} label={f.name || 'Field'} value={f.value === 'true' ? 'Yes' : 'No'} />
+            : <Value key={i} label={f.name || 'Field'} value={f.value} secret={f.type === 1} />)}
+        </Group>
       )}
-      {c.passwordHistory.length > 0 && (
-        <Section title="Password history">
-          {c.passwordHistory.map((h, i) => (
-            <Field key={i} label={new Date(h.lastUsedDate).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} value={h.password} secret mono />
-          ))}
-        </Section>
+      {c.notes && <Group title="Notes"><Value label="" value={c.notes} multiline /></Group>}
+      <Attachments c={c} />
+      <div className="flex items-center justify-between px-1 text-[11.5px] text-muted-foreground">
+        <span>Updated {fmtDate(c.revisionDate)}</span>
+        {c.passwordHistory.length > 0 && (
+          <button type="button" aria-expanded={history} className="font-semibold text-foreground" onClick={() => setHistory(!history)}>Password history ({c.passwordHistory.length})</button>
+        )}
+      </div>
+      {history && (
+        <Group>
+          {c.passwordHistory.map((h, i) => <Value key={i} label={new Date(h.lastUsedDate).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} value={h.password} secret />)}
+        </Group>
       )}
-      {c.notes && <Section title="Notes"><Field label="" value={c.notes} multiline /></Section>}
-      <p className="text-muted-foreground px-1 text-[11px]">Updated {new Date(c.revisionDate).toLocaleDateString(undefined, { dateStyle: 'medium' })}</p>
     </div>
   );
 }
@@ -191,11 +233,11 @@ function Actions({ c }: { c: CipherView }) {
   const toList = () => void nav({ to: '/', replace: true });
 
   return (
-    <div className="flex items-center gap-0.5">
+    <>
       {!trashed && (
         <Button variant="ghost" size="icon" aria-label={c.favorite ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={c.favorite} disabled={busy}
           onClick={() => void run(() => send({ t: 'setFavorite', id: c.id, favorite: !c.favorite }), c.favorite ? 'Removed from favorites' : 'Added to favorites')}>
-          <Star className={c.favorite ? 'fill-warning text-warning' : ''} />
+          <Star className={c.favorite ? 'fill-[#D99A1B] text-[#D99A1B]' : ''} />
         </Button>
       )}
       {trashed ? (
@@ -222,35 +264,40 @@ function Actions({ c }: { c: CipherView }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }
 
 export function DetailPane({ id, onBack }: { id: string; onBack?: () => void }) {
   const q = useQuery(cipherQ(id));
   const list = useQuery(listQ);
-  const folder = list.data?.folders.find((f) => f.id === q.data?.folderId)?.name;
+  const c = q.data;
+  const folder = list.data?.folders.find((f) => f.id === c?.folderId)?.name;
+  const org = list.data?.orgs.find((o) => o.id === c?.organizationId)?.name;
   return (
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
-        {onBack && <Button variant="ghost" size="icon" aria-label="Back" className="-ml-2" onClick={onBack}><ArrowLeft /></Button>}
-        {q.data ? (
+      <header className="flex h-[52px] shrink-0 items-center gap-1 px-3">
+        {onBack && <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}><ChevronLeft /></Button>}
+        <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground">{org ?? 'Personal'}{folder && ` / ${folder}`}</span>
+        {c && <Actions c={c} />}
+      </header>
+      <div className="flex shrink-0 items-center gap-3.5 px-4 pb-3">
+        {c ? (
           <>
-            <ItemIcon type={q.data.type} name={q.data.name} size={44} />
+            <ItemIcon type={c.type} name={c.name} size="lg" emphasis />
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-base leading-tight font-semibold tracking-tight">{q.data.name}</h2>
-              <div className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs">
-                {typeLabel(q.data.type)}{folder && <> · {folder}</>}{q.data.deletedDate && <Badge variant="destructive">In trash</Badge>}
+              <h2 className="truncate font-display text-[21px] font-bold leading-tight">{c.name}</h2>
+              <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                {typeLabel(c.type)}{c.deletedDate && <Badge variant="weak">In trash</Badge>}
               </div>
             </div>
-            <Actions c={q.data} />
           </>
-        ) : <><Skeleton className="size-11 rounded-lg" /><div className="space-y-2"><Skeleton className="h-4 w-36" /><Skeleton className="h-3 w-20" /></div></>}
-      </header>
+        ) : <><Skeleton className="size-13 rounded-[15px]" /><div className="space-y-2"><Skeleton className="h-4 w-36" /><Skeleton className="h-3 w-20" /></div></>}
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {q.isPending && <div className="flex flex-col gap-2 p-4"><Skeleton className="h-40 rounded-xl" /></div>}
-        {q.isError && <p role="alert" className="text-destructive p-4 text-sm">{q.error.message}</p>}
-        {q.data && <Body c={q.data} />}
+        {q.isPending && <div className="p-4"><Skeleton className="h-40 rounded-xl" /></div>}
+        {q.isError && <p role="alert" className="p-4 text-destructive-text">{q.error.message}</p>}
+        {c && <Body c={c} />}
       </div>
     </div>
   );

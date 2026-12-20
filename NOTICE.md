@@ -10,3 +10,11 @@ used; nothing from the separately licensed `bitwarden_license` directory.
 No grant of rights is made in the trademarks, service marks, or logos of
 Bitwarden, and none are used here. Vaulty is an independent client and is not
 affiliated with or endorsed by Bitwarden Inc. or the Vaultwarden project.
+
+## Fonts
+
+Self-hosted under the SIL Open Font License 1.1; the licence texts are in `apps/extension/public/fonts/`.
+
+- Bricolage Grotesque
+- Instrument Sans
+- JetBrains Mono

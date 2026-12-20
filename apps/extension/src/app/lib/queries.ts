@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
-import { send, type ListData, type StatusInfo } from '@/lib/messages';
+import { send, type HealthData, type ListData, type SiteMatches, type StatusInfo } from '@/lib/messages';
 import type { Settings } from '@/lib/storage';
 import type { CipherView } from '@vaulty/core/vault/types';
 
@@ -13,6 +13,11 @@ export const listQ = queryOptions({ queryKey: ['list'], queryFn: () => send<List
 export const cipherQ = (id: string) =>
   queryOptions({ queryKey: ['cipher', id], queryFn: () => send<CipherView>({ t: 'cipher', id }) });
 
+/** Logins matching the active tab. Refetched each time a surface mounts and on tab changes. */
+export const siteQ = queryOptions({ queryKey: ['site'], queryFn: () => send<SiteMatches>({ t: 'siteMatches' }), staleTime: 0 });
+export const healthQ = (exposed: boolean) =>
+  queryOptions({ queryKey: ['health', exposed], queryFn: () => send<HealthData>({ t: 'health', exposed }) });
+
 /** Every open surface (popup, side panel, options) follows the background through storage events. */
 export function startLiveSync() {
   const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
@@ -22,6 +27,13 @@ export function startLiveSync() {
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
     }
   };
+  const onTab = () => void queryClient.invalidateQueries({ queryKey: ['site'] });
   chrome.storage.onChanged.addListener(onChange);
-  return () => chrome.storage.onChanged.removeListener(onChange);
+  chrome.tabs.onActivated.addListener(onTab);
+  chrome.tabs.onUpdated.addListener(onTab);
+  return () => {
+    chrome.storage.onChanged.removeListener(onChange);
+    chrome.tabs.onActivated.removeListener(onTab);
+    chrome.tabs.onUpdated.removeListener(onTab);
+  };
 }

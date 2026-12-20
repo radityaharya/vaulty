@@ -12,7 +12,7 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
+    "@base-ui/react": "^1.10.0",
     "@tanstack/react-form": "^1.33.6",
     "@tanstack/react-hotkeys": "^1.0.1",
     "@tanstack/react-pacer": "^0.24.1",
@@ -27,6 +27,7 @@
     "lucide-react": "^1.94.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
+    "sonner": "^2.0.8",
     "tldts": "^7.6.10",
     "zustand": "^5.1.0"
   },

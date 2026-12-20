@@ -1,50 +1,79 @@
-/* The one token set. Imported by theme.css (extension pages) and by the content-script shadow root. Plain CSS, no Tailwind. */
+/* The one token set (design bundle v1). Imported by theme.css for extension pages and by the content-script shadow root. Plain CSS, no Tailwind. */
 :root,
 :host {
-  --background: oklch(0.992 0 0);
-  --foreground: oklch(0.2 0.005 260);
-  --card: oklch(1 0 0);
-  --card-foreground: var(--foreground);
-  --popover: oklch(1 0 0);
-  --popover-foreground: var(--foreground);
-  --primary: oklch(0.52 0.2 262);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.968 0.003 260);
-  --secondary-foreground: oklch(0.25 0.01 260);
-  --muted: oklch(0.962 0.003 260);
-  --muted-foreground: oklch(0.52 0.01 260);
-  --accent: oklch(0.955 0.006 262);
-  --accent-foreground: oklch(0.22 0.01 260);
-  --destructive: oklch(0.58 0.22 25);
-  --success: oklch(0.62 0.15 150);
-  --warning: oklch(0.75 0.15 75);
-  --border: oklch(0.92 0.003 260);
-  --input: oklch(0.9 0.004 260);
-  --ring: oklch(0.52 0.2 262 / 0.55);
-  --radius: 6.5px; /* px on purpose: content-script UI must not scale with the host page root font-size */
+  --radius: 12px;                 /* lg: inputs, list rows */
+
+  --background: #F5F3EE;          /* warm paper */
+  --foreground: #16140F;          /* ink · 16.6:1 */
+  --card: #FFFFFF;
+  --card-foreground: #16140F;
+  --popover: #FFFFFF;
+  --popover-foreground: #16140F;
+  --panel: #FBFAF7;               /* detail pane in two-pane layout */
+
+  --primary: #16140F;             /* ink buttons, active chips, switch track */
+  --primary-foreground: #F5F3EE;
+  --secondary: #E9E6DE;           /* segmented track, neutral tags */
+  --secondary-foreground: #16140F;
+  --muted: #E9E6DE;
+  --muted-foreground: #5E5A51;    /* 6.2:1 */
+  --accent: rgba(127, 120, 100, 0.13);   /* shadcn "accent" = hover wash */
+  --accent-foreground: #16140F;
+
+  --brand: #C9F25D;               /* lime: FILL ONLY in light mode (1.16:1 as text) */
+  --brand-foreground: #16140F;    /* 14.3:1 on lime, both themes */
+  --brand-text: #486100;          /* lime-flavoured text and links · 6.3:1 */
+  --brand-on-primary: #C9F25D;    /* lime details inside ink buttons */
+  --tile: #16140F;                /* dark item tiles */
+
+  --destructive: #C2410C;         /* fills: white text 5.2:1 */
+  --destructive-text: #B23A0C;    /* 5.4:1 */
+  --destructive-soft: #FDE4D6;
+  --success: #2F7A45;             /* 4.75:1 */
+
+  --border: #E2DED4;              /* decorative dividers only */
+  --input: #8F897B;               /* control borders · 3.1:1 (WCAG 1.4.11) */
+  --ring: #16140F;                /* 2px focus ring; pair with lime halo */
+  --ring-halo: color-mix(in srgb, #C9F25D 60%, transparent);
+
   color-scheme: light;
+  --shadow-float: 0 18px 40px -12px rgb(22 20 15 / 0.28), 0 2px 6px rgb(22 20 15 / 0.08);
 }
 
 .dark {
-  --background: oklch(0.16 0.004 260);
-  --foreground: oklch(0.96 0.003 260);
-  --card: oklch(0.195 0.005 260);
-  --card-foreground: var(--foreground);
-  --popover: oklch(0.21 0.006 260);
-  --popover-foreground: var(--foreground);
-  --primary: oklch(0.66 0.18 262);
-  --primary-foreground: oklch(0.14 0.01 262);
-  --secondary: oklch(0.25 0.006 260);
-  --secondary-foreground: oklch(0.95 0.003 260);
-  --muted: oklch(0.235 0.006 260);
-  --muted-foreground: oklch(0.7 0.01 260);
-  --accent: oklch(0.27 0.012 262);
-  --accent-foreground: oklch(0.97 0.003 260);
-  --destructive: oklch(0.68 0.2 25);
-  --success: oklch(0.72 0.15 150);
-  --warning: oklch(0.8 0.14 80);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.66 0.18 262 / 0.6);
+  --background: #12110E;
+  --foreground: #F3F1EA;          /* 16.7:1 */
+  --card: #1C1A16;
+  --card-foreground: #F3F1EA;
+  --popover: #1C1A16;
+  --popover-foreground: #F3F1EA;
+  --panel: #171613;
+
+  --primary: #F3F1EA;
+  --primary-foreground: #12110E;
+  --secondary: #2A2822;
+  --secondary-foreground: #F3F1EA;
+  --muted: #2A2822;
+  --muted-foreground: #A39E91;    /* 7.1:1 */
+  --accent: rgba(255, 250, 235, 0.07);
+  --accent-foreground: #F3F1EA;
+
+  --brand: #C9F25D;
+  --brand-foreground: #16140F;
+  --brand-text: #C9F25D;          /* lime IS the text colour in dark · 14.7:1 */
+  --brand-on-primary: #486100;    /* primary is light in dark mode */
+  --tile: #2A2822;
+
+  --destructive: #C2410C;
+  --destructive-text: #FF8A5C;    /* 8.1:1 */
+  --destructive-soft: #3A1E12;
+  --success: #6FD08F;
+
+  --border: #2E2B25;
+  --input: #6B665A;               /* 3.0:1 on cards */
+  --ring: #C9F25D;
+  --ring-halo: color-mix(in srgb, #C9F25D 45%, transparent);
+
   color-scheme: dark;
+  --shadow-float: 0 18px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px #2E2B25;
 }

@@ -1,7 +1,7 @@
 import { session } from '@/background/session';
 import { pkDecide, pkView, registerPasskeyListeners } from '@/background/passkeys';
 import { registerTwoFactorListeners, tfResult, tfView } from '@/background/twofactor';
-import { handleContent } from '@/background/content-api';
+import { handleContent, matching } from '@/background/content-api';
 import { parseCReq, type BgToContent } from '@/lib/content-protocol';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { fromB64, toB64 } from '@vaulty/core/b64';
@@ -77,6 +77,22 @@ async function handle(req: Req): Promise<unknown> {
     }
     case 'clipboardClear': return scheduleClipboardClear(req.sec);
     case 'summary': return session.summary();
+    case 'health': return session.health(req.exposed && (await getSettings()).breachCheck);
+    case 'strength': return session.strength(req.id, req.password);
+    case 'siteMatches': {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const url = tab?.url ?? '';
+      if (!/^https?:/.test(url)) return { host: '', ids: [] };
+      return { host: new URL(url).hostname.replace(/^www\./, ''), ids: (await matching(url)).map((c) => c.id) };
+    }
+    case 'fillTab': {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (tab?.id === undefined) throw new Error('No page to fill');
+      const r = (await chrome.tabs.sendMessage(tab.id, { v: 'fill-login', id: req.id }, { frameId: 0 }).catch(() => null)) as { ok: boolean; error?: string } | null;
+      if (!r) throw new Error('Vaulty cannot fill this page');
+      if (!r.ok) throw new Error(r.error ?? 'Could not fill');
+      return null;
+    }
     case 'getSettings': return getSettings();
     case 'setSettings': {
       const patch: Partial<Settings> = {};

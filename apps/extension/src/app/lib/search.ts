@@ -32,12 +32,14 @@ export function scopeLabel(scope: Scope, folders: { id: string; name: string }[]
   return TYPE_SCOPES.find((t) => t.id === scope)?.label ?? 'All items';
 }
 
-export function makeSearch(items: ListItem[]) {
+export function makeSearch(items: ListItem[], sort: 'name' | 'recent' = 'name') {
   const fuse = new Fuse(items, {
     keys: [{ name: 'name', weight: 3 }, { name: 'hosts', weight: 2 }, { name: 'username', weight: 1 }],
     threshold: 0.35,
     ignoreLocation: true,
   });
-  const sorted = [...items].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const sorted = [...items].sort(sort === 'recent'
+    ? (a, b) => b.revised.localeCompare(a.revised)
+    : (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   return (q: string) => (q.trim() ? fuse.search(q.trim()).map((r) => r.item) : sorted);
 }

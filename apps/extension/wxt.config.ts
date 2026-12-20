@@ -23,7 +23,7 @@ export default defineConfig({
     },
     permissions: ['storage', 'alarms', 'idle', 'contextMenus', 'clipboardWrite', 'sidePanel', 'activeTab', 'scripting', 'offscreen'],
     host_permissions: ['<all_urls>'],
-    web_accessible_resources: [{ resources: ['fonts/geist.woff2'], matches: ['<all_urls>'] }],
+    web_accessible_resources: [{ resources: ['fonts/instrument-sans-*.woff2', 'fonts/bricolage-grotesque.woff2', 'fonts/jetbrains-mono-*.woff2'], matches: ['<all_urls>'] }],
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
     },

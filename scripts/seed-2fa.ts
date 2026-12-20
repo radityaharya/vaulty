@@ -4,7 +4,7 @@
 //     -e SIGNUPS_ALLOWED=true -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 -e YUBICO_CLIENT_ID=12345 \
 //     -e YUBICO_SECRET_KEY=c2VjcmV0c2VjcmV0c2VjcmV0c2U= -e YUBICO_SERVER=http://localhost:9300/wsapi/2.0/verify \
 //     -e SMTP_HOST=localhost -e SMTP_PORT=2525 -e SMTP_SECURITY=off -e SMTP_FROM=vw@vaulty.local vaultwarden/server:latest
-// Needs scripts/mocks.ts (TLS mock Yubico on :9300, SMTP sink on :2525) and a self-signed cert trusted via SSL_CERT_FILE; see scripts/e2e-m8.ts.
+// Needs scripts/mocks.ts (TLS mock Yubico on :9300, SMTP sink on :2525) and a self-signed cert trusted via SSL_CERT_FILE; see scripts/e2e-twofactor.ts.
 import { PureCrypto } from '../packages/core/node_modules/@bitwarden/sdk-internal';
 import { writeFileSync } from 'node:fs';
 import { pbkdf2Sync } from 'node:crypto';
@@ -48,5 +48,5 @@ console.log('register', reg.status);
 const r = await login();
 const auth = { Authorization: `Bearer ${r.json.access_token}` };
 writeFileSync(new URL('./.seed-2fa.json', import.meta.url), JSON.stringify({ server: SERVER, email: EMAIL, password: PASSWORD }, null, 2));
-console.log('logged in', r.status, '(2FA methods are enabled by scripts/e2e-m8.ts, which owns the virtual authenticator)');
+console.log('logged in', r.status, '(2FA methods are enabled by scripts/e2e-twofactor.ts, which owns the virtual authenticator)');
 void auth;

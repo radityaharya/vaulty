@@ -1,20 +1,38 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "tw-animate-css";
 @import "./tokens.css";
 @source "./";
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* Fonts live in the extension's public/fonts (SIL OFL, licences alongside). Never loaded from a CDN. */
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-display: swap; font-weight: 200 800; src: url(/fonts/bricolage-grotesque.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-display: swap; font-weight: 400; src: url(/fonts/instrument-sans-400.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-display: swap; font-weight: 500; src: url(/fonts/instrument-sans-500.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-display: swap; font-weight: 600; src: url(/fonts/instrument-sans-600.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-display: swap; font-weight: 500; src: url(/fonts/jetbrains-mono-500.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-display: swap; font-weight: 600; src: url(/fonts/jetbrains-mono-600.woff2) format("woff2"); }
+
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Nested radius = outer radius minus padding. */
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 10px;
+  --radius-lg: var(--radius);
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-panel: var(--panel);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -23,29 +41,43 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-text: var(--brand-text);
+  --color-brand-on-primary: var(--brand-on-primary);
+  --color-tile: var(--tile);
   --color-destructive: var(--destructive);
+  --color-destructive-text: var(--destructive-text);
+  --color-destructive-soft: var(--destructive-soft);
   --color-success: var(--success);
-  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) - 2px);
-  --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
-  --radius-xl: calc(var(--radius) + 6px);
+
+  --shadow-float: var(--shadow-float);
 }
 
 @layer base {
-  * { @apply border-border outline-ring/50; }
-  ::selection { background: color-mix(in oklch, var(--primary) 30%, transparent); }
+  * { @apply border-border; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  ::selection { background: color-mix(in srgb, var(--brand) 55%, transparent); color: var(--foreground); }
   * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 }
 
 /* Unlayered on purpose: Chrome injects an unlayered default style into extension pages that would beat @layer base. */
-html, body { background-color: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; -webkit-font-smoothing: antialiased; }
+html, body { background-color: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; line-height: 1.35; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font-family: inherit; }
+
+@layer components {
+  .field-focus:focus-within { border-color: var(--foreground); box-shadow: 0 0 0 3px var(--ring-halo); }
+  .secret { @apply font-mono tracking-wider; }
+}
 
 @keyframes vaulty-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
 @keyframes vaulty-shimmer { 100% { transform: translateX(100%); } }
+@keyframes vaulty-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .animate-in-fast { animation: vaulty-in 120ms ease-out both; }
-@media (prefers-reduced-motion: reduce) { .animate-in-fast { animation: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

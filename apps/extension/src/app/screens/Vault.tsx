@@ -4,53 +4,61 @@ import { useNavigate } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useHotkey } from '@tanstack/react-hotkeys';
-import { ChevronDown, FileText, FolderPlus, CreditCard, IdCard, Inbox, KeyRound, Lock, MoreHorizontal, PanelRight, Pencil, Plus, RefreshCw, Search, SearchX, Star, Trash2 } from 'lucide-react';
-import { send } from '@/lib/messages';
-import type { Settings } from '@/lib/storage';
+import { ChevronDown, Copy, Inbox, Lock, PanelLeft, Pencil, Search, SearchX, Star, Trash2, User } from 'lucide-react';
+import { send, type ListItem } from '@/lib/messages';
+import type { CipherView } from '@vaulty/core/vault/types';
 import { Button } from '@vaulty/ui/primitives/button';
-import { Input } from '@vaulty/ui/primitives/input';
+import { Badge } from '@vaulty/ui/primitives/badge';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@vaulty/ui/primitives/dropdown-menu';
 import { cn } from '@vaulty/ui/lib/utils';
-import { listQ, settingsQ } from '../lib/queries';
-import { setScope, useScope } from '../lib/ui-store';
+import { healthQ, listQ, siteQ } from '../lib/queries';
+import { setScope, setSort, useScope, useSort, type Sort } from '../lib/ui-store';
 import { TYPE_SCOPES, applyScope, makeSearch, scopeLabel, type Scope } from '../lib/search';
 import { typeLabel } from '../lib/format';
+import { useWide } from '../lib/use-wide';
+import { useCopy, useSettings } from '../lib/use-settings';
+import { isExposed, isReused, isWeak } from '../lib/health';
 import { ItemIcon } from '../components/ItemIcon';
 import { toast } from '../components/toast';
-import { useWidth } from '../components/useWidth';
-import { DetailPane } from './Detail';
-import { Editor } from './Editor';
+import { Brand } from '../components/AuthShell';
+import { Shell } from '../components/Shell';
+import { NewItemSheet } from '../components/NewItemSheet';
 import { DELETE_MARK, FolderDialog } from '../components/FolderDialog';
+import { SiteMatchCard } from '../components/vaulty/site-match-card';
+import { VaultRow } from '../components/vaulty/vault-row';
+import { useTotp } from '../components/use-totp';
+import { DetailPane, fillOnSite } from './Detail';
+import { Editor } from './Editor';
 
-const ROW = 48;
-const WIDE = 560;
+const ROW = 56;
 
-function ScopeMenu({ scope, setScope }: { scope: Scope; setScope: (s: Scope) => void }) {
+function ScopeMenu({ onNewFolder, onSync }: { onNewFolder: () => void; onSync: () => void }) {
+  const scope = useScope();
+  const sort = useSort();
   const { data } = useQuery(listQ);
-  const live = (data?.items ?? []).filter((i) => !i.deleted);
-  const count = (s: Scope) => applyScope(data?.items ?? [], s).length;
+  const items = data?.items ?? [];
   const folders = data?.folders ?? [];
   const Row = ({ id, label }: { id: Scope; label: string }) => (
     <DropdownMenuRadioItem value={id} className="justify-between">
-      <span>{label}</span><span className="text-muted-foreground text-xs tabular-nums">{count(id)}</span>
+      <span className="truncate">{label}</span><span className="text-xs tabular-nums text-muted-foreground">{applyScope(items, id).length}</span>
     </DropdownMenuRadioItem>
   );
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="-ml-1 h-7 gap-1 px-2 text-[13px] font-semibold" />}>
-        {scopeLabel(scope, folders)}<ChevronDown className="text-muted-foreground" />
+      <DropdownMenuTrigger render={<button type="button" aria-label="Choose what to show" className="flex min-w-0 items-center gap-1 font-display text-[17px] font-bold" />}>
+        <span className="truncate">{scopeLabel(scope, folders)}</span><ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuRadioGroup value={scope} onValueChange={(v) => setScope(v as Scope)}>
-          <DropdownMenuRadioItem value="all" className="justify-between"><span>All items</span><span className="text-muted-foreground text-xs tabular-nums">{live.length}</span></DropdownMenuRadioItem>
+          <Row id="all" label="All items" />
           <Row id="favorites" label="Favorites" />
           <DropdownMenuSeparator />
           <DropdownMenuGroup><DropdownMenuLabel>Types</DropdownMenuLabel>
-            {TYPE_SCOPES.filter((t) => count(t.id) > 0 || scope === t.id).map((t) => <Row key={t.id} id={t.id} label={t.label} />)}
+            {TYPE_SCOPES.filter((t) => applyScope(items, t.id).length > 0 || scope === t.id).map((t) => <Row key={t.id} id={t.id} label={t.label} />)}
           </DropdownMenuGroup>
           {folders.length > 0 && (
             <>
@@ -64,86 +72,101 @@ function ScopeMenu({ scope, setScope }: { scope: Scope; setScope: (s: Scope) => 
           <DropdownMenuSeparator />
           <Row id="trash" label="Trash" />
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as Sort)}>
+          <DropdownMenuRadioItem value="name">Sort by name</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="recent">Recently updated</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        {scope.startsWith('folder:') && (
+          <>
+            <DropdownMenuItem onClick={() => setTimeout(() => window.dispatchEvent(new CustomEvent('vaulty:folder', { detail: 'rename' })))}><Pencil />Rename folder</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setTimeout(() => window.dispatchEvent(new CustomEvent('vaulty:folder', { detail: 'delete' })))}><Trash2 />Delete folder</DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuItem onClick={onNewFolder}>New folder…</DropdownMenuItem>
+        <DropdownMenuItem onClick={onSync}>Sync now</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function NewMenu() {
-  const nav = useNavigate();
-  const go = (type: number) => void nav({ to: '/new/$type', params: { type: String(type) } });
+function Chips() {
+  const scope = useScope();
+  const { data } = useQuery(listQ);
+  const items = data?.items ?? [];
+  const chips: [Scope, string][] = [
+    ['all', 'All'], ['favorites', 'Favorites'], ['type:1', 'Logins'], ['type:3', 'Cards'], ['type:2', 'Notes'], ['type:4', 'Identities'],
+    ...(data?.folders ?? []).map((f): [Scope, string] => [`folder:${f.id}`, f.name]),
+  ];
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="sm" className="h-8 gap-1 px-2.5" aria-label="New item" />}><Plus />New</DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem onClick={() => go(1)}><KeyRound />Login</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go(2)}><FileText />Secure note</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go(3)}><CreditCard />Card</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go(4)}><IdCard />Identity</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div role="group" aria-label="Filters" className="flex shrink-0 gap-1.5 overflow-x-auto px-3.5 py-1 [scrollbar-width:none]">
+      {chips.filter(([id]) => id === 'all' || id === scope || applyScope(items, id).length > 0).map(([id, label]) => (
+        <button key={id} type="button" aria-pressed={scope === id} onClick={() => setScope(id)}
+          className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium',
+            scope === id ? 'border-primary bg-primary font-semibold text-primary-foreground' : 'border-input hover:bg-accent')}>
+          {label}{id === 'all' && <span className="text-[11px] text-brand-on-primary tabular-nums">{applyScope(items, 'all').length}</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 
-function MainMenu({ onSync, syncing, onNewFolder }: { onSync: () => void; syncing: boolean; onNewFolder: () => void }) {
-  const qc = useQueryClient();
-  const { data: s } = useQuery(settingsQ);
-  const patch = async (p: Partial<Settings>) => { await send({ t: 'setSettings', patch: p }); await qc.invalidateQueries({ queryKey: ['settings'] }); };
-  const sidePanel = async () => {
-    const w = await chrome.windows.getCurrent();
-    await chrome.sidePanel.open({ windowId: w.id! });
-    window.close();
+function SiteCard({ item, host, matches, onOpen }: { item: ListItem; host: string; matches: number; onOpen: () => void }) {
+  const copy = useCopy();
+  const { info, remaining } = useTotp(item.hasTotp && !item.reprompt ? item.id : null);
+  async function copyPassword() {
+    const c = await send<CipherView>({ t: 'cipher', id: item.id });
+    await copy(c.login?.password ?? '', 'Password');
+  }
+  return (
+    <div className="px-3.5 pb-2 pt-2.5">
+      <SiteMatchCard host={host} matches={matches} name={item.name} username={item.username} favorite={item.favorite} totp={info?.code} remaining={remaining}
+        onOpen={onOpen} onFill={() => void fillOnSite(item.id)} onCopyPassword={() => void copyPassword()} onCopyCode={() => info && void copy(info.code, 'Code')} />
+    </div>
+  );
+}
+
+function RowActions({ item }: { item: ListItem }) {
+  const copy = useCopy();
+  if (item.type !== 1 || item.deleted || item.reprompt) return null;
+  const btn = 'inline-flex size-7 items-center justify-center rounded-[8px] hover:bg-foreground/10';
+  const run = (e: React.MouseEvent, what: 'username' | 'password') => {
+    e.stopPropagation();
+    void send<CipherView>({ t: 'cipher', id: item.id }).then((c) => copy(c.login?.[what] ?? '', what === 'username' ? 'Username' : 'Password'));
   };
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Menu" title="Menu" />}><MoreHorizontal /></DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuItem onClick={onSync}><RefreshCw className={cn(syncing && 'animate-spin')} />Sync now</DropdownMenuItem>
-        <DropdownMenuItem onClick={onNewFolder}><FolderPlus />New folder…</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void sidePanel()}><PanelRight />Open in side panel</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Theme</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={s?.theme ?? 'system'} onValueChange={(v) => void patch({ theme: v as Settings['theme'] })}>
-            <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Toolbar button opens</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={s?.surface ?? 'popup'} onValueChange={(v) => void patch({ surface: v as Settings['surface'] })}>
-            <DropdownMenuRadioItem value="popup">Popup</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="sidepanel">Side panel</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => void send({ t: 'lock' })}><Lock />Lock vault</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      {item.username && <button type="button" className={btn} aria-label={`Copy username of ${item.name}`} title="Copy username" onClick={(e) => run(e, 'username')}><User className="size-3.5" /></button>}
+      <button type="button" className={btn} aria-label={`Copy password of ${item.name}`} title="Copy password" onClick={(e) => run(e, 'password')}><Copy className="size-3.5" /></button>
+    </>
   );
 }
 
 export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'view' | 'edit' | 'new'; newType?: number }) {
   const nav = useNavigate();
   const qc = useQueryClient();
-  const root = useRef<HTMLDivElement>(null);
-  const wide = useWidth(root) >= WIDE;
+  const wide = useWide();
+  const { settings, patch } = useSettings();
   const { data, isPending, isError, error } = useQuery(listQ);
+  const site = useQuery(siteQ);
+  const health = useQuery(healthQ(false));
   const [raw, setRaw] = useState('');
   const [query] = useDebouncedValue(raw, { wait: 90 });
   const scope = useScope();
-  const [syncing, setSyncing] = useState(false);
+  const sort = useSort();
   const [narrowActive, setNarrowActive] = useState(0);
   const [folderDlg, setFolderDlg] = useState<null | { id: string | null; name: string }>(null);
+  const [newOpen, setNewOpen] = useState(false);
   const editing = mode !== 'view';
   const input = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   const scoped = useMemo(() => applyScope(data?.items ?? [], scope), [data, scope]);
-  const search = useMemo(() => makeSearch(scoped), [scoped]);
+  const search = useMemo(() => makeSearch(scoped, sort), [scoped, sort]);
   const rows = useMemo(() => search(query), [search, query]);
+  const risk = useMemo(() => new Map((health.data?.items ?? []).map((i) => [i.id, i])), [health.data]);
+  const matches = useMemo(() => (site.data?.ids ?? []).flatMap((x) => data?.items.find((i) => i.id === x) ?? []), [site.data, data]);
 
   // Wide: the open item is the selection (falls back to the first row). Narrow: a local highlight.
   const detailId = wide ? (editing ? id : rows.some((r) => r.id === id) ? id : rows[0]?.id) : id;
@@ -151,117 +174,141 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
 
   const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 8 });
   useEffect(() => { if (rows.length) virt.scrollToIndex(active); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setNarrowActive(0); scroller.current?.scrollTo({ top: 0 }); }, [query, scope]);
+  useEffect(() => { setNarrowActive(0); scroller.current?.scrollTo({ top: 0 }); }, [query, scope, sort]);
 
-  const openItem = (i: number, replace = false) => {
-    const r = rows[i];
-    if (r) void nav({ to: '/item/$id', params: { id: r.id }, replace });
-  };
+  useEffect(() => {
+    const onFolder = (e: Event) => {
+      if (!scope.startsWith('folder:')) return;
+      const what = (e as CustomEvent<string>).detail;
+      setFolderDlg({ id: scope.slice(7), name: what === 'delete' ? DELETE_MARK : scopeLabel(scope, data?.folders ?? []) });
+    };
+    window.addEventListener('vaulty:folder', onFolder);
+    return () => window.removeEventListener('vaulty:folder', onFolder);
+  }, [scope, data]);
+
+  const openItem = (itemId: string, replace = false) => void nav({ to: '/item/$id', params: { id: itemId }, replace });
   const move = (next: number) => {
     const n = Math.max(0, Math.min(next, rows.length - 1));
-    if (wide) openItem(n, true); else setNarrowActive(n);
+    if (!wide) setNarrowActive(n);
+    else if (rows[n]) openItem(rows[n].id, true);
   };
   useHotkey('/', (e) => { e.preventDefault(); input.current?.focus(); });
 
   function onKey(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown') { e.preventDefault(); move(active + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(active - 1); }
-    else if (e.key === 'Enter' && !wide) { e.preventDefault(); openItem(active); }
+    else if (e.key === 'Enter' && !wide && e.target === input.current) { e.preventDefault(); const r = rows[active]; if (r) openItem(r.id); }
     else if (e.key === 'Escape' && raw) { e.preventDefault(); setRaw(''); }
   }
 
   async function sync() {
-    setSyncing(true);
     try { await send({ t: 'sync' }); await qc.invalidateQueries(); toast('Vault synced'); }
     catch (e) { toast(e instanceof Error ? e.message : 'Sync failed'); }
-    finally { setSyncing(false); }
   }
 
-  const showList = wide || (!id && !editing);
-  const showDetail = wide || !!id || editing;
+  const badge = (itemId: string) => {
+    const r = risk.get(itemId);
+    if (!r) return null;
+    if (isExposed(r)) return <Badge variant="danger">Exposed</Badge>;
+    if (isWeak(r)) return <Badge variant="weak">Weak</Badge>;
+    if (isReused(r)) return <Badge variant="muted">Reused</Badge>;
+    return null;
+  };
+
+  const newSheet = <NewItemSheet open={newOpen} onOpenChange={setNewOpen} onNewFolder={() => setFolderDlg({ id: null, name: '' })} />;
+  const folderDialog = <FolderDialog state={folderDlg} onClose={() => setFolderDlg(null)} onDeleted={() => setScope('all')} />;
+
+  const pane = mode === 'new' ? <Editor type={newType} />
+    : mode === 'edit' && id ? <Editor key={id} id={id} />
+    : detailId ? <DetailPane key={detailId} id={detailId} onBack={wide ? undefined : () => void nav({ to: '/' })} />
+    : <div className="grid h-full place-items-center text-muted-foreground">{data ? 'Select an item' : ''}</div>;
+
+  // Narrow: detail and editor take the whole popup, without the bottom bar.
+  if (!wide && (id || editing)) {
+    return <Shell section="vault" hideNav><section aria-label="Item details" className="min-h-0 flex-1">{pane}</section></Shell>;
+  }
 
   return (
-    <div ref={root} className="flex h-full flex-col" onKeyDown={onKey}>
-      <header className="border-border flex h-12 shrink-0 items-center gap-2 border-b px-3">
-        <div className="relative max-w-md flex-1">
-          <Search size={14} className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2" />
-          <Input ref={input} autoFocus value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="Search vault"
-            aria-label="Search vault" className="bg-muted/50 h-8 border-transparent pl-8 focus-visible:bg-background" role="combobox" aria-expanded aria-controls="vault-list" />
-          {!raw && <kbd className="text-muted-foreground pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 font-mono text-[10px]">/</kbd>}
-        </div>
-        <div className="flex-1" />
-        {data && <NewMenu />}
-        <MainMenu onSync={sync} syncing={syncing} onNewFolder={() => setFolderDlg({ id: null, name: '' })} />
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        {showList && (
-          <section aria-label="Items" className={cn('border-border flex min-h-0 flex-col', wide ? 'w-[260px] shrink-0 border-r' : 'flex-1')}>
-            <div className="flex h-9 shrink-0 items-center justify-between px-3">
-              {data ? <ScopeMenu scope={scope} setScope={setScope} /> : <Skeleton className="h-4 w-20" />}
-              <span className="flex items-center gap-1">
-                {scope.startsWith('folder:') && (
-                  <>
-                    <Button variant="ghost" size="icon-xs" aria-label="Rename folder" onClick={() => setFolderDlg({ id: scope.slice(7), name: scopeLabel(scope, data?.folders ?? []) })}><Pencil /></Button>
-                    <Button variant="ghost" size="icon-xs" aria-label="Delete folder" onClick={() => setFolderDlg({ id: scope.slice(7), name: DELETE_MARK })}><Trash2 /></Button>
-                  </>
-                )}
-                <span className="text-muted-foreground text-[11px] tabular-nums">{data ? rows.length : ''}</span>
-              </span>
+    <Shell section="vault">
+      <div className="flex min-h-0 flex-1" onKeyDown={onKey}>
+        <section aria-label="Items" className={cn('flex min-h-0 flex-col', wide ? 'w-[292px] shrink-0 border-r border-border' : 'flex-1')}>
+          <header className="flex shrink-0 items-center gap-2 px-3.5 pb-2 pt-3">
+            {!wide && <Brand />}
+            <ScopeMenu onNewFolder={() => setFolderDlg({ id: null, name: '' })} onSync={() => void sync()} />
+            <button type="button" aria-label="Sync now" title={data ? `Synced ${new Date(data.syncedAt).toLocaleString()}` : 'Sync now'} onClick={() => void sync()} className="flex size-5 items-center justify-center">
+              <span className="size-1.5 rounded-full bg-success" />
+            </button>
+            <span className="flex-1" />
+            {!wide && (
+              <>
+                {settings && <Button variant="ghost" size="icon" aria-label="Use two panes" title="Two panes" onClick={() => void patch({ twoPane: true })}><PanelLeft /></Button>}
+                <Button variant="ghost" size="icon" aria-label="Lock vault" title="Lock" onClick={() => void send({ t: 'lock' })}><Lock /></Button>
+              </>
+            )}
+            {newSheet}
+          </header>
+          <div className="px-3.5 pb-1">
+            <div className="field-focus flex h-10 items-center gap-2 rounded-lg border border-input bg-card pl-3 pr-2">
+              <Search className="size-3.5 shrink-0 text-muted-foreground" />
+              <input ref={input} autoFocus value={raw} onChange={(e) => setRaw(e.target.value)} placeholder={data ? `Search ${scoped.length} item${scoped.length === 1 ? '' : 's'}` : 'Search'}
+                aria-label="Search vault" role="combobox" aria-expanded aria-controls="vault-list" className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] outline-none" />
+              {!raw && <kbd className="rounded-xs border border-border px-1.5 font-mono text-[11px] text-muted-foreground">/</kbd>}
             </div>
-            <div ref={scroller} id="vault-list" role="listbox" aria-label="Vault items" className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-              {isPending && Array.from({ length: 8 }, (_, i) => (
-                <div key={i} className="flex items-center gap-2.5 px-2" style={{ height: ROW }}>
-                  <Skeleton className="size-8 rounded-lg" />
-                  <div className="flex-1 space-y-1.5"><Skeleton className="h-3 w-2/5" /><Skeleton className="h-2.5 w-3/5" /></div>
-                </div>
+          </div>
+          {!raw && matches[0] && scope === 'all' && (wide
+            ? <p className="px-4 pb-1 pt-2 text-[11.5px] font-semibold text-muted-foreground">On {site.data!.host}</p>
+            : <SiteCard item={matches[0]} host={site.data!.host} matches={matches.length} onOpen={() => openItem(matches[0]!.id)} />)}
+          {wide && !raw && scope === 'all' && matches.length > 0 && (
+            <div className="px-2 pb-1">
+              {matches.slice(0, 3).map((m) => (
+                <VaultRow key={m.id} data-testid="site-row" style={{ height: ROW }} tile={<ItemIcon type={m.type} name={m.name} emphasis />} title={m.name} subtitle={m.username}
+                  selected={m.id === detailId} onClick={() => openItem(m.id, true)} />
               ))}
-              {isError && <p role="alert" className="text-destructive p-3 text-sm">{error.message}</p>}
-              {data && rows.length === 0 && (
-                <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                  {query ? <SearchX size={20} /> : <Inbox size={20} />}
-                  <p className="text-foreground text-[13px] font-medium">{query ? 'No matches' : scope === 'trash' ? 'Trash is empty' : 'Nothing here yet'}</p>
-                  <p className="text-xs">{query ? `Nothing found for "${query}".` : 'Items you save will show up here.'}</p>
-                </div>
-              )}
-              {rows.length > 0 && (
-                <div style={{ height: virt.getTotalSize(), position: 'relative' }}>
-                  {virt.getVirtualItems().map((v) => {
-                    const it = rows[v.index]!;
-                    const sub = it.username || it.hosts[0] || typeLabel(it.type);
-                    const sel = v.index === active && (wide || narrowActive === v.index);
-                    return (
-                      <div key={it.id} role="option" aria-selected={sel} id={`row-${it.id}`}
-                        onClick={() => openItem(v.index, wide)} onMouseMove={() => !wide && v.index !== narrowActive && setNarrowActive(v.index)}
-                        className={cn('absolute inset-x-0 flex cursor-default items-center gap-2.5 rounded-lg px-2 transition-colors', sel ? 'bg-accent' : 'hover:bg-muted/60')}
-                        style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
-                        <ItemIcon type={it.type} name={it.name} size={32} />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] leading-tight font-medium">{it.name}</div>
-                          <div className="text-muted-foreground truncate text-xs">{sub}</div>
-                        </div>
-                        {it.favorite && <Star size={11} className="fill-warning text-warning shrink-0" />}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </div>
-          </section>
-        )}
-        {showDetail && (
-          <section aria-label="Item details" className="min-h-0 min-w-0 flex-1">
-            {mode === 'new'
-              ? <Editor type={newType} />
-              : mode === 'edit' && id
-              ? <Editor id={id} />
-              : detailId
-              ? <DetailPane key={detailId} id={detailId} onBack={wide ? undefined : () => void nav({ to: '/' })} />
-              : <div className="text-muted-foreground grid h-full place-items-center text-[13px]">{data ? 'Select an item' : ''}</div>}
+          )}
+          <Chips />
+          <div ref={scroller} id="vault-list" role="listbox" aria-label="Vault items" className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+            {isPending && Array.from({ length: 7 }, (_, i) => (
+              <div key={i} className="flex items-center gap-[11px] px-2" style={{ height: ROW }}>
+                <Skeleton className="size-9 rounded-md" />
+                <div className="flex-1 space-y-1.5"><Skeleton className="h-3 w-2/5" /><Skeleton className="h-2.5 w-3/5" /></div>
+              </div>
+            ))}
+            {isError && <p role="alert" className="p-3 text-destructive-text">{error.message}</p>}
+            {data && rows.length === 0 && (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-muted-foreground">
+                {query ? <SearchX className="size-5" /> : <Inbox className="size-5" />}
+                <p className="font-semibold text-foreground">{query ? 'No matches' : scope === 'trash' ? 'Trash is empty' : 'Nothing here yet'}</p>
+                <p className="text-xs">{query ? `Nothing found for "${query}".` : 'Items you save will show up here.'}</p>
+              </div>
+            )}
+            {rows.length > 0 && (
+              <div style={{ height: virt.getTotalSize(), position: 'relative' }}>
+                {virt.getVirtualItems().map((v) => {
+                  const it = rows[v.index]!;
+                  const sel = v.index === active;
+                  return (
+                    <VaultRow key={it.id} id={`row-${it.id}`} role="option" aria-selected={sel} tabIndex={-1}
+                      className="absolute inset-x-0 top-0" style={{ height: v.size, transform: `translateY(${v.start}px)` }}
+                      tile={<ItemIcon type={it.type} name={it.name} />}
+                      title={<>{it.name}{it.favorite && <Star className="mb-0.5 ml-1 inline size-3 fill-current text-[#D99A1B]" aria-label="Favorite" />}</>}
+                      subtitle={it.username || it.hosts[0] || typeLabel(it.type)}
+                      actions={<RowActions item={it} />} badge={badge(it.id)}
+                      selected={sel && (wide || (!!raw))}
+                      onClick={() => openItem(it.id, wide)} onMouseMove={() => !wide && v.index !== narrowActive && setNarrowActive(v.index)} />
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+        {wide && (
+          <section aria-label="Item details" className="relative min-h-0 min-w-0 flex-1 bg-panel">
+            {pane}
           </section>
         )}
       </div>
-      <FolderDialog state={folderDlg} onClose={() => setFolderDlg(null)} onDeleted={() => setScope('all')} />
-    </div>
+      {folderDialog}
+    </Shell>
   );
 }

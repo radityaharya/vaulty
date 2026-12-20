@@ -1,2 +1,3 @@
 html, body, #root { height: 100%; }
-body { width: 720px; height: 520px; overflow: hidden; margin: 0; }
+body { width: 400px; height: 600px; overflow: hidden; margin: 0; }
+body.two-pane { width: 760px; }

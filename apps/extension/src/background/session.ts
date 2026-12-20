@@ -8,7 +8,8 @@ import { itemKey } from '@vaulty/core/vault/codec';
 import { generateTotp } from '@vaulty/core/totp';
 import { duoToken, webauthnToken } from './twofactor';
 import { decryptString } from '@vaulty/core/crypto';
-import type { CipherInput, ListData, TotpInfo } from '@/lib/messages';
+import { assessRisk } from '@vaulty/core/risk';
+import type { CipherInput, HealthData, ListData, TotpInfo } from '@/lib/messages';
 import type { CipherView, Fido2View, VaultView, WireCipher, WireSync } from '@vaulty/core/vault/types';
 import {
   getLocal, getSession, getSettings, removeLocal, removeSession, setLocal, setSession, type Account,
@@ -330,7 +331,7 @@ class SessionManager {
         id: c.id, type: c.type, name: c.name, username: c.login?.username ?? '',
         hosts: (c.login?.uris ?? []).map((u) => hostOf(u.uri)).filter(Boolean),
         folderId: c.folderId, organizationId: c.organizationId, collectionIds: c.collectionIds,
-        favorite: c.favorite, deleted: !!c.deletedDate, hasTotp: !!c.login?.totp,
+        favorite: c.favorite, deleted: !!c.deletedDate, hasTotp: !!c.login?.totp, revised: c.revisionDate,
         reprompt: c.reprompt === 1, failed: !!c.decryptError,
       })),
       folders: v.folders.map((f) => ({ id: f.id, name: f.name })),
@@ -581,7 +582,7 @@ class SessionManager {
   }
 
   /** Create a login for `url`, or change the password of an existing one. Used by the in-page save prompt. */
-  async upsertLogin(p: { id: string | null; url: string; username: string; password: string }): Promise<string> {
+  async upsertLogin(p: { id: string | null; url: string; username: string; password: string; name?: string }): Promise<string> {
     if (p.id) {
       const c = await this.getCipher(p.id);
       if (!c?.login) throw new Error('Item not found');
@@ -594,7 +595,7 @@ class SessionManager {
     }
     const u = new URL(p.url);
     return this.saveCipher({
-      id: null, type: 1, name: u.hostname.replace(/^www\./, ''), notes: '', folderId: null, organizationId: null, collectionIds: [],
+      id: null, type: 1, name: p.name ?? u.hostname.replace(/^www\./, ''), notes: '', folderId: null, organizationId: null, collectionIds: [],
       favorite: false, reprompt: 0, fields: [],
       login: { username: p.username, password: p.password, totp: '', uris: [{ uri: u.origin, match: null }] },
     });
@@ -619,6 +620,44 @@ class SessionManager {
       favorite: false, reprompt: 0, fields: [],
       login: { username: p.credential.userName, password: '', totp: '', uris: [{ uri: u.origin, match: null }] },
     }, { fido2: [p.credential] });
+  }
+
+  /** Per-login strength, reuse and (opt-in) breach data. Passwords stay in this worker; only scores leave it. */
+  async health(checkExposed: boolean): Promise<HealthData> {
+    await loadSdk();
+    const logins = (await this.getVault()).ciphers.filter((c) => c.type === 1 && !c.deletedDate && c.login?.password);
+    const risks = await assessRisk(logins.map((c) => ({ id: c.id, password: c.login!.password, username: c.login!.username })), checkExposed);
+    const byId = new Map(risks.map((r) => [r.id, r]));
+    const owners = new Map<string, string[]>();
+    for (const c of logins) owners.set(c.login!.password, [...(owners.get(c.login!.password) ?? []), c.id]);
+    const nameOf = new Map(logins.map((c) => [c.id, c.name]));
+    return {
+      checkedExposed: checkExposed,
+      checkedAt: Date.now(),
+      items: logins.map((c) => {
+        const r = byId.get(c.id);
+        const other = owners.get(c.login!.password)!.find((x) => x !== c.id);
+        return {
+          id: c.id, name: c.name, username: c.login!.username ?? '',
+          strength: r?.strength ?? 0, reuse: r?.reuse ?? 1, reusedWith: other ? nameOf.get(other) ?? null : null,
+          exposed: r?.exposed ?? null, hasTotp: !!c.login!.totp,
+        };
+      }),
+    };
+  }
+
+  /** zxcvbn score 0-4 for a stored login or for a candidate password. */
+  async strength(id?: string, password?: string): Promise<number> {
+    await loadSdk();
+    let pw = password ?? '';
+    let username: string | undefined;
+    if (id) {
+      const c = await this.getCipher(id);
+      pw = c?.login?.password ?? '';
+      username = c?.login?.username;
+    }
+    if (!pw) return 0;
+    return (await assessRisk([{ id: id ?? 'candidate', password: pw, username }], false))[0]?.strength ?? 0;
   }
 
   /** For tests/diagnostics only: never exposes secrets. */

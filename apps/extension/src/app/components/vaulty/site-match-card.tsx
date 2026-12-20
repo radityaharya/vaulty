@@ -1,0 +1,50 @@
+import { ArrowRight, Copy, Globe, Star } from "lucide-react"
+import { ItemTile } from "./item-tile"
+import { OtpCode, OtpRing } from "./otp"
+
+interface SiteMatchCardProps {
+  host: string
+  matches: number
+  name: string
+  username: string
+  favorite?: boolean
+  totp?: string
+  remaining?: number
+  onOpen: () => void
+  onFill: () => void
+  onCopyPassword: () => void
+  onCopyCode?: () => void
+}
+
+/** The lime card at the top of the popup: "the thing you came for". One per screen. */
+export function SiteMatchCard({ host, matches, name, username, favorite, totp, remaining = 0, onOpen, onFill, onCopyPassword, onCopyCode }: SiteMatchCardProps) {
+  return (
+    <section aria-label="Matching login" className="shrink-0 rounded-xl bg-brand p-3 text-brand-foreground">
+      <div className="mb-2.5 flex items-center justify-between text-[11.5px] font-semibold">
+        <span className="flex items-center gap-1.5"><Globe className="size-3.5" />On {host}</span>
+        <span className="font-medium text-[#2E3A10]">{matches} match{matches === 1 ? "" : "es"}</span>
+      </div>
+      <div className="flex items-center gap-[11px]">
+        <ItemTile type="login" name={name} emphasis className="size-10 text-lg" />
+        <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+          <div className="flex items-center gap-1.5 text-sm font-semibold">{name}{favorite && <Star className="size-3 fill-current" aria-label="Favorite" />}</div>
+          <div className="truncate text-xs text-[#2E3A10]">{username}</div>
+        </button>
+        <button onClick={onFill} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#16140F] px-3.5 text-[13px] font-semibold text-[#F5F3EE]">
+          Fill<ArrowRight className="size-3 text-brand" />
+        </button>
+      </div>
+      <div className="mt-2.5 flex gap-1.5">
+        <button onClick={onCopyPassword} className="inline-flex h-[34px] flex-1 items-center justify-center gap-1.5 rounded-md bg-[#16140F]/10 text-xs font-medium">
+          <Copy className="size-3.5" />Password
+        </button>
+        {totp && (
+          <button onClick={onCopyCode} aria-label={`Copy one-time code, ${remaining} seconds left`} className="inline-flex h-[34px] flex-[1.25] items-center justify-center gap-2 rounded-md bg-[#16140F]/10">
+            <OtpRing remaining={remaining} size={16} className="!text-[#16140F]" />
+            <OtpCode code={totp} className="text-[13.5px]" />
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}

@@ -9,6 +9,10 @@ export interface Settings {
   clipboardClearSec: number; // 0 = never
   theme: 'system' | 'light' | 'dark';
   surface: 'popup' | 'sidepanel';
+  /** Popup layout: list and detail side by side (760px) or one pane (400px). */
+  twoPane: boolean;
+  /** Health may send a hash prefix of each password to haveibeenpwned.com. Off until the user opts in. */
+  breachCheck: boolean;
   autofillMenu: boolean;
   savePrompt: boolean;
   passkeys: boolean;
@@ -21,6 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardClearSec: 30,
   theme: 'system',
   surface: 'popup',
+  twoPane: false,
+  breachCheck: false,
   autofillMenu: true,
   savePrompt: true,
   passkeys: true,
@@ -46,6 +52,8 @@ export interface LocalSchema {
   deviceId: string;
   /** "Remember this device" 2FA tokens by email. Kept across logout (like the official clients); a token alone cannot log in. */
   rememberTokens: Record<string, string>;
+  /** Hostnames the user chose "Never for this site" on the save prompt. */
+  neverSave: string[];
 }
 
 export interface SessionSchema {

@@ -1,5 +1,5 @@
 import './overlay.css';
-import { classify, companions, fillLogin, newPasswordFields, readSubmitted, setValue, type Kind } from './fields';
+import { classify, companions, fillLogin, isVisible, newPasswordFields, readSubmitted, setValue, type Kind } from './fields';
 import { h, icon } from './dom';
 import type { BgToContent, CMatch, CPending, CReq, CState } from '@/lib/content-protocol';
 import { parseBgToContent } from '@/lib/content-protocol';
@@ -14,13 +14,22 @@ async function call<T>(req: CReq): Promise<T> {
   return r.data as T;
 }
 
-/** Geist has to be registered on the document: @font-face inside a shadow root is ignored by Chrome. */
-async function loadFont() {
-  try {
-    const url = chrome.runtime.getURL('fonts/geist.woff2');
-    const face = new FontFace('Vaulty Geist', `url(${url})`, { weight: '100 900', display: 'swap' });
-    document.fonts.add(await face.load());
-  } catch { /* strict page CSP: fall back to the system font stack */ }
+const FONTS: [family: string, file: string, weight: string][] = [
+  ['Instrument Sans', 'instrument-sans-400', '400'],
+  ['Instrument Sans', 'instrument-sans-500', '500'],
+  ['Instrument Sans', 'instrument-sans-600', '600'],
+  ['Bricolage Grotesque', 'bricolage-grotesque', '200 800'],
+  ['JetBrains Mono', 'jetbrains-mono-500', '500'],
+];
+
+/** Fonts have to be registered on the document: @font-face inside a shadow root is ignored by Chrome. */
+async function loadFonts() {
+  await Promise.all(FONTS.map(async ([family, file, weight]) => {
+    try {
+      const face = new FontFace(family, `url(${chrome.runtime.getURL(`fonts/${file}.woff2`)})`, { weight, display: 'swap' });
+      document.fonts.add(await face.load());
+    } catch { /* strict page CSP: fall back to the system font stack */ }
+  }));
 }
 
 /**
@@ -56,7 +65,7 @@ export default defineContentScript({
     });
     ui.mount();
     hardenHost(ui.shadowHost);
-    void loadFont();
+    void loadFonts();
 
     const root = h('div', 'root');
     ui.uiContainer.append(root);
@@ -253,10 +262,24 @@ export default defineContentScript({
       if (el instanceof HTMLInputElement && k) { anchor = el; kind = k; void attach(el, k, true); }
     }
 
-    chrome.runtime.onMessage.addListener((raw, sender) => {
+    /** Popup "Fill": the focused field, else the first visible password field, else the first username field. */
+    async function fillFromPopup(id: string) {
+      const active = document.activeElement;
+      const fields = [...document.querySelectorAll<HTMLInputElement>('input')].filter((i) => isVisible(i) && classify(i));
+      const target = (active instanceof HTMLInputElement && classify(active) ? active : null)
+        ?? fields.find((i) => i.type === 'password') ?? fields[0];
+      if (!target) throw new Error('No login fields on this page');
+      fillLogin(target, await call<{ username: string; password: string }>({ c: 'fill', id }));
+    }
+
+    chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
       if (sender.id !== chrome.runtime.id) return;
       const m: BgToContent | null = parseBgToContent(raw);
       if (!m) return;
+      if (m.v === 'fill-login') {
+        fillFromPopup(m.id).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : 'Could not fill' }));
+        return true;
+      }
       if (m.v === 'open-menu') openForActive();
       if (m.v === 'fill-generated') {
         const el = document.activeElement;
@@ -294,33 +317,47 @@ export default defineContentScript({
       if (!p) return;
       const state = await call<CState>({ c: 'state' }).catch(() => null);
       if (state) { theme = state.theme; applyTheme(theme); }
-      const el = h('div', 'prompt', undefined, { role: 'dialog', 'aria-label': 'Save login' });
+      const el = h('div', 'prompt', undefined, { role: 'dialog', 'aria-label': p.mode === 'update' ? 'Update login' : 'Save login' });
       prompt = el;
       const top_ = h('div', 'top');
-      const av = h('span', 'avatar icon'); av.append(icon('key-round'));
+      const av = h('span', 'avatar', p.host.slice(0, 1).toUpperCase() || '?');
       const title = h('div', 'text');
       title.append(
         h('span', 'title', p.mode === 'update' ? 'Update saved password?' : 'Save this login?'),
-        h('span', 'sub', p.mode === 'update' ? `${p.existingName ?? p.host} · ${p.username || 'no username'}` : `${p.host} · ${p.username || 'no username'}`),
+        h('span', 'sub', `${p.host} · ${p.username || 'no username'}`),
       );
       const close = h('button', 'close', undefined, { type: 'button', 'aria-label': 'Dismiss' });
       close.append(icon('x'));
       top_.append(av, title, close);
+      el.append(top_);
+      let nameInput: HTMLInputElement | null = null;
+      if (p.mode !== 'update') {
+        const wrap = h('div', 'nm');
+        const lbl = h('label', 'lbl', 'Name', { for: 'vaulty-save-name' });
+        nameInput = h('input', 'field', undefined, { id: 'vaulty-save-name', type: 'text', maxlength: '200', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+        nameInput.value = p.name;
+        wrap.append(lbl, nameInput);
+        el.append(wrap);
+      }
       const actions = h('div', 'actions');
-      const no = h('button', 'btn', 'Not now', { type: 'button' });
-      const yes = h('button', 'btn primary', p.mode === 'update' ? 'Update' : 'Save', { type: 'button' });
-      actions.append(no, yes);
+      const never = h('button', 'btn link', 'Never for this site', { type: 'button' });
+      const yes = h('button', 'btn primary grow', p.mode === 'update' ? 'Update' : 'Save', { type: 'button' });
+      actions.append(never, yes);
       const err = h('div', 'toast', undefined, { role: 'alert' }); err.hidden = true;
-      el.append(top_, actions, err);
+      el.append(actions, err);
       const dismiss = () => { void call({ c: 'dismissPending' }).catch(() => {}); el.remove(); prompt = null; };
       close.addEventListener('click', dismiss);
-      no.addEventListener('click', dismiss);
-      yes.addEventListener('click', async () => {
+      never.addEventListener('click', () => { void call({ c: 'neverSave' }).catch(() => {}); el.remove(); prompt = null; });
+      const save = async () => {
         yes.disabled = true;
-        try { await call({ c: 'savePending' }); el.remove(); prompt = null; }
+        try { await call({ c: 'savePending', name: nameInput?.value.trim() || undefined }); el.remove(); prompt = null; }
         catch (e) { err.hidden = false; err.textContent = e instanceof Error ? e.message : 'Could not save'; yes.disabled = false; }
+      };
+      yes.addEventListener('click', () => void save());
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') dismiss();
+        else if (e.key === 'Enter' && e.target === nameInput) { e.preventDefault(); void save(); }
       });
-      el.addEventListener('keydown', (e) => { if (e.key === 'Escape') dismiss(); });
       root.append(el);
       yes.focus({ preventScroll: true });
     }

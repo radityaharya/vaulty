@@ -4,14 +4,14 @@ import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { generatePassword, DEFAULT_PASSWORD } from '@vaulty/core/generator';
 import { generateTotp } from '@vaulty/core/totp';
 import { anyMatches, isFillable, sameSite } from '@/lib/match';
-import { getSession, getSettings, removeSession, setSession, type PendingSave } from '@/lib/storage';
+import { getLocal, getSession, getSettings, removeSession, setLocal, setSession, type PendingSave } from '@/lib/storage';
 import type { CMatch, CPending, CReq, CState } from '@/lib/content-protocol';
 import type { CipherView } from '@vaulty/core/vault/types';
 import type { TotpInfo } from '@/lib/messages';
 
 const PENDING_TTL_MS = 2 * 60_000;
 
-async function matching(url: string): Promise<CipherView[]> {
+export async function matching(url: string): Promise<CipherView[]> {
   if ((await session.status()) !== 'unlocked' || !isFillable(url)) return [];
   const { ciphers } = await session.getVault();
   return ciphers
@@ -70,6 +70,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
       return generatePassword(DEFAULT_PASSWORD);
     case 'captured': {
       if (!settings.savePrompt || tabId === undefined || (await session.status()) !== 'unlocked') return null;
+      if ((await getLocal('neverSave'))?.includes(new URL(url).hostname)) return null;
       const same = (await matching(url)).filter((c) => c.login!.username === req.username);
       if (same.some((c) => c.login!.password === req.password)) return null; // already saved
       const existing = same[0] ?? null;
@@ -81,12 +82,19 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
     }
     case 'pending': {
       const p = await pendingFor(tabId, url);
-      return p ? ({ mode: p.mode, host: new URL(p.url).hostname, username: p.username, existingName: p.existingName } satisfies CPending) : null;
+      return p ? ({ mode: p.mode, host: new URL(p.url).hostname, username: p.username, name: p.existingName ?? new URL(p.url).hostname.replace(/^www\./, ''), existingName: p.existingName } satisfies CPending) : null;
     }
     case 'savePending': {
       const p = await pendingFor(tabId, url);
       if (!p) throw new Error('Nothing to save');
-      await session.upsertLogin({ id: p.existingId, url: p.url, username: p.username, password: p.password });
+      await session.upsertLogin({ id: p.existingId, url: p.url, username: p.username, password: p.password, name: req.name?.trim() || undefined });
+      await removeSession('pending');
+      return null;
+    }
+    case 'neverSave': {
+      const host = new URL(url).hostname;
+      const never = (await getLocal('neverSave')) ?? [];
+      if (!never.includes(host)) await setLocal('neverSave', [...never, host]);
       await removeSession('pending');
       return null;
     }

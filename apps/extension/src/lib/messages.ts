@@ -25,6 +25,10 @@ export type Req =
   | { t: 'getSettings' }
   | { t: 'setSettings'; patch: Partial<Settings> }
   | { t: 'summary' }
+  | { t: 'health'; exposed: boolean }
+  | { t: 'strength'; id?: string; password?: string }
+  | { t: 'fillTab'; id: string }
+  | { t: 'siteMatches' }
   | { t: 'clipboardClear'; sec: number }
   | { t: 'saveCipher'; cipher: CipherInput }
   | { t: 'deleteCipher'; id: string; permanent: boolean }
@@ -81,6 +85,8 @@ export interface ListItem {
   favorite: boolean;
   deleted: boolean;
   hasTotp: boolean;
+  /** ISO revision date, for the Recent sort. */
+  revised: string;
   reprompt: boolean;
   failed: boolean;
 }
@@ -91,6 +97,11 @@ export interface ListData {
   orgs: { id: string; name: string }[];
   syncedAt: number;
 }
+
+export interface HealthItem { id: string; name: string; username: string; strength: number; reuse: number; reusedWith: string | null; exposed: number | null; hasTotp: boolean }
+export interface HealthData { items: HealthItem[]; checkedExposed: boolean; checkedAt: number }
+
+export interface SiteMatches { host: string; ids: string[] }
 
 export interface AccountInfo { email: string; serverUrl: string }
 export interface StatusInfo { status: Status; account: AccountInfo | null }
@@ -177,8 +188,15 @@ export function parseReq(raw: unknown): Req | null {
   const m = raw as Record<string, unknown>;
   switch (m.t) {
     case 'status': case 'sendEmailCode': case 'cancelLogin': case 'tfWebauthnRequest': case 'lock': case 'logout':
-    case 'sync': case 'list': case 'touch': case 'getSettings': case 'summary':
+    case 'sync': case 'list': case 'touch': case 'getSettings': case 'summary': case 'siteMatches':
       return { t: m.t } as Req;
+    case 'health': return typeof m.exposed === 'boolean' ? { t: 'health', exposed: m.exposed } : null;
+    case 'strength': {
+      if (m.id !== undefined && !isStr(m.id)) return null;
+      const password = m.password === undefined ? undefined : str(m.password, 1000);
+      if (password === null || (m.id === undefined && password === undefined)) return null;
+      return { t: 'strength', id: m.id as string | undefined, password };
+    }
     case 'login': {
       if (!isStr(m.email) || !isStr(m.password)) return null;
       let twoFactor: TwoFactorInput | undefined;
@@ -198,14 +216,14 @@ export function parseReq(raw: unknown): Req | null {
       return isStr(m.id) && m.id.length <= 64 && tok !== undefined && err !== undefined ? { t: 'tfWebauthnResult', id: m.id, token: tok, error: err } : null;
     }
     case 'clipboardClear':
-      return typeof m.sec === 'number' && m.sec > 0 && m.sec <= 600 ? { t: 'clipboardClear', sec: m.sec } : null;
+      return typeof m.sec === 'number' && m.sec >= 0 && m.sec <= 600 ? { t: 'clipboardClear', sec: m.sec } : null;
     case 'saveCipher': {
       const cipher = parseCipherInput(m.cipher);
       return cipher ? { t: 'saveCipher', cipher } : null;
     }
     case 'deleteCipher':
       return isStr(m.id) && typeof m.permanent === 'boolean' ? { t: 'deleteCipher', id: m.id, permanent: m.permanent } : null;
-    case 'restoreCipher': case 'deleteFolder': case 'totp':
+    case 'restoreCipher': case 'deleteFolder': case 'totp': case 'fillTab':
       return isStr(m.id) ? ({ t: m.t, id: m.id } as Req) : null;
     case 'setFavorite':
       return isStr(m.id) && typeof m.favorite === 'boolean' ? { t: 'setFavorite', id: m.id, favorite: m.favorite } : null;

@@ -8,7 +8,7 @@
 .root, .root * { box-sizing: border-box; }
 .root {
   all: initial;
-  font: 400 13px/1.4 "Vaulty Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 400 13px/1.4 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
   letter-spacing: 0;
@@ -26,64 +26,73 @@
 .trigger, .menu, .prompt { pointer-events: auto; }
 .trigger {
   position: fixed; z-index: 1; width: 22px; height: 22px; border-radius: 6px;
-  display: grid; place-items: center; color: var(--primary-foreground); background: var(--primary);
-  box-shadow: 0 1px 2px oklch(0 0 0 / 25%); cursor: pointer; transition: transform 120ms ease-out, opacity 120ms ease-out;
+  display: grid; place-items: center; color: var(--brand); background: var(--tile);
+  box-shadow: 0 1px 2px rgb(22 20 15 / 25%); cursor: pointer; transition: transform 120ms ease-out, opacity 120ms ease-out;
 }
 .trigger svg { width: 14px; height: 14px; }
 .trigger:hover { transform: scale(1.06); }
-.trigger.locked { background: var(--muted-foreground); }
+.trigger.locked { background: var(--muted-foreground); color: var(--background); }
 
 .menu {
-  position: fixed; z-index: 2; width: 288px; max-height: 340px; overflow: auto; padding: 4px;
+  position: fixed; z-index: 2147483647; width: 288px; max-height: 340px; overflow: auto; padding: 4px;
   background: var(--popover); color: var(--popover-foreground);
-  border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: 0 10px 30px oklch(0 0 0 / 18%), 0 2px 6px oklch(0 0 0 / 10%);
-  animation: vaulty-pop 120ms ease-out both; transform-origin: top left;
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-float);
+  animation: vaulty-pop 180ms ease-out both; transform-origin: top left;
 }
 .menu.up { transform-origin: bottom left; }
-.dark .menu { box-shadow: 0 10px 30px oklch(0 0 0 / 50%), 0 0 0 1px oklch(1 0 0 / 6%); }
 @keyframes vaulty-pop { from { opacity: 0; transform: translateY(-3px) scale(0.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .menu, .prompt { animation: none; } .trigger { transition: none; } }
 
-.head { padding: 6px 8px 4px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.head { padding: 6px 8px 4px; font-size: 11px; font-weight: 600; color: var(--muted-foreground); }
 .row {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 7px;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 9px;
+  transition: background-color 120ms;
 }
-.row[aria-selected="true"], .row:hover { background: var(--accent); }
+.row:hover { background: var(--accent); }
+.row[aria-selected="true"] { background: var(--brand); color: var(--brand-foreground); box-shadow: inset 0 0 0 1.5px var(--brand-foreground); }
+.row[aria-selected="true"] .sub { color: #2E3A10; }
 .avatar {
-  width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; flex: none;
-  font-size: 12px; font-weight: 600; background: var(--secondary); color: var(--secondary-foreground);
+  width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none;
+  font: 700 13px/1 "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; background: var(--tile); color: var(--brand);
 }
-.avatar.icon { background: var(--muted); color: var(--muted-foreground); }
+.avatar.icon { background: var(--secondary); color: var(--secondary-foreground); }
 .text { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.badge { font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); flex: none; }
+.badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: var(--secondary); color: var(--muted-foreground); flex: none; }
 .sep { height: 1px; background: var(--border); margin: 4px 2px; }
 .empty { padding: 10px 8px 6px; }
 .empty .name { white-space: normal; }
 .empty .sub { white-space: normal; margin-top: 2px; }
-.toast { margin: 4px 6px 6px; font-size: 12px; color: var(--destructive); }
+.toast { margin: 4px 6px 6px; font-size: 12px; font-weight: 500; color: var(--destructive-text); }
 
 .prompt {
-  position: fixed; z-index: 3; top: 16px; right: 16px; width: 320px; padding: 14px;
+  position: fixed; z-index: 2147483647; top: 12px; right: 12px; width: 336px; padding: 12px;
   background: var(--popover); color: var(--popover-foreground);
-  border: 1px solid var(--border); border-radius: 12px;
-  box-shadow: 0 12px 36px oklch(0 0 0 / 20%); display: grid; gap: 10px;
-  animation: vaulty-slide 160ms ease-out both;
+  border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow-float); display: grid; gap: 10px;
+  animation: vaulty-slide 180ms ease-out both;
 }
-.dark .prompt { box-shadow: 0 12px 36px oklch(0 0 0 / 55%), 0 0 0 1px oklch(1 0 0 / 6%); }
 @keyframes vaulty-slide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .prompt .top { display: flex; align-items: center; gap: 10px; }
-.prompt .title { font-size: 13px; font-weight: 600; }
-.prompt .actions { display: flex; gap: 8px; justify-content: flex-end; }
+.prompt .title { font: 700 15px/1.2 "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; }
+.prompt .actions { display: flex; gap: 8px; }
+.prompt .actions .grow { flex: 1; }
+.field {
+  display: block; width: 100%; height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--input);
+  background: var(--card); font-size: 13.5px; outline: none; transition: border-color 120ms, box-shadow 120ms;
+}
+.field:focus { border-color: var(--foreground); box-shadow: 0 0 0 3px var(--ring-halo); }
+.lbl { display: block; font-size: 11px; font-weight: 600; color: var(--muted-foreground); margin-bottom: 4px; }
 .btn {
-  height: 28px; padding: 0 12px; border-radius: 7px; font-size: 12px; font-weight: 500;
-  display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border);
+  height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--input);
+  transition: background-color 120ms;
 }
 .btn:hover { background: var(--accent); }
 .btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
-.btn.primary:hover { filter: brightness(1.08); background: var(--primary); }
-.close { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--muted-foreground); margin-left: auto; }
+.btn.primary:hover { background: var(--primary); opacity: 0.9; }
+.btn.primary:disabled { opacity: 0.45; cursor: default; }
+.btn.link { border-color: transparent; color: var(--muted-foreground); padding: 0 8px; font-weight: 500; }
+.close { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--muted-foreground); margin-left: auto; }
 .close:hover { background: var(--accent); color: var(--foreground); }
 .root :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }

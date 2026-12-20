@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fingerprint, KeyRound, Loader2, Plus, ShieldCheck } from 'lucide-react';
+import { Fingerprint, Loader2 } from 'lucide-react';
 import { Button } from '@vaulty/ui/primitives/button';
+import { cn } from '@vaulty/ui/lib/utils';
+import { ItemTile } from '@/app/components/vaulty/item-tile';
 import { TooltipProvider } from '@vaulty/ui/primitives/tooltip';
 import { send, type PkChoice, type PkView } from '@/lib/messages';
 import { queryClient, settingsQ, startLiveSync } from '@/app/lib/queries';
@@ -13,20 +15,6 @@ const req = new URLSearchParams(location.search).get('req') ?? '';
 
 function decide(action: 'approve' | 'cancel' | 'fallback', choice?: PkChoice | null) {
   return send({ t: 'pkDecide', req, action, cipherId: choice?.id ?? null, credentialId: choice?.credentialId ?? null });
-}
-
-function Site({ view }: { view: PkView }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-xl"><Fingerprint size={20} /></span>
-      <div className="min-w-0">
-        <h1 className="text-[15px] leading-tight font-semibold tracking-tight">
-          {view.kind === 'create' ? 'Save a passkey' : 'Sign in with a passkey'}
-        </h1>
-        <p data-testid="pk-origin" className="text-muted-foreground truncate text-xs">{view.rpId}</p>
-      </div>
-    </div>
-  );
 }
 
 function Choices({ view }: { view: PkView }) {
@@ -55,44 +43,55 @@ function Choices({ view }: { view: PkView }) {
   });
 
   return (
-    <>
-      <Site view={view} />
-      <p className="text-muted-foreground text-[13px]">
-        {create
-          ? <>Choose where to store the passkey for <b className="text-foreground">{view.userName || 'your account'}</b>.</>
-          : <>Choose a passkey to sign in to <b className="text-foreground">{view.rpId}</b>.</>}
-      </p>
-      <div role="listbox" aria-label={create ? 'Where to save' : 'Passkeys'} className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto px-1">
-        {entries.map((c, i) => (
-          <button
-            key={c ? `${c.id}:${c.credentialId}` : 'new'}
-            role="option" aria-selected={i === selected} data-testid="pk-choice"
-            onClick={() => setSelected(i)} onDoubleClick={() => void go()}
-            className="hover:bg-accent aria-selected:bg-accent flex h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors"
-          >
-            <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg">
-              {c ? <KeyRound size={15} /> : <Plus size={15} />}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-medium">{c ? c.label : 'Create a new login'}</span>
-              <span className="text-muted-foreground block truncate text-xs">{c ? c.sub : `Named after ${view.rpName || view.rpId}`}</span>
-            </span>
-          </button>
-        ))}
-        {!entries.length && <p className="text-muted-foreground py-6 text-center text-sm">No passkeys saved for this site.</p>}
-      </div>
-      <div className="flex items-center justify-between gap-2 pt-1">
-        <Button variant="ghost" size="sm" onClick={() => void decide('fallback')} title="Hand this request to Chrome instead">Use another method</Button>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => void decide('cancel')}>Cancel</Button>
-          <Button size="sm" disabled={busy || !entries.length} onClick={() => void go()} data-testid="pk-approve">
-            {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
-            {create ? 'Save passkey' : 'Sign in'}
-          </Button>
+    <section aria-label={create ? 'Save passkey' : 'Passkey sign-in'} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-start gap-3">
+        <span aria-hidden className="flex size-11 shrink-0 -rotate-6 items-center justify-center rounded-[13px] bg-brand text-brand-foreground"><Fingerprint className="size-5" /></span>
+        <div className="min-w-0 flex-1">
+          <h1 className="mt-0.5 font-display text-[17px] font-bold leading-tight">{create ? 'Save a passkey' : 'Sign in with a passkey'}</h1>
+          <p className="mt-[3px] text-[12.5px] text-muted-foreground">
+            <span data-testid="pk-origin">{view.rpId}</span>{create ? ' wants to save a passkey' : ' wants to confirm it\u2019s you'}
+          </p>
         </div>
       </div>
-      <p className="text-muted-foreground -mt-1 text-center text-[11px]">Requested by <span data-testid="pk-full-origin">{view.origin}</span></p>
-    </>
+
+      <p className="mt-3 text-[13px] text-muted-foreground">
+        {create
+          ? <>Choose where to store the passkey for <b className="font-semibold text-foreground">{view.userName || 'your account'}</b>.</>
+          : <>Choose a passkey to sign in to <b className="font-semibold text-foreground">{view.rpId}</b>.</>}
+      </p>
+
+      <div role="radiogroup" aria-label={create ? 'Where to save' : 'Choose a passkey'} className="mt-3 flex min-h-0 flex-col gap-0.5 overflow-auto rounded-xl border border-border bg-card p-1">
+        {entries.map((c, i) => {
+          const on = i === selected;
+          return (
+            <button
+              key={c ? `${c.id}:${c.credentialId}` : 'new'}
+              type="button" role="radio" aria-checked={on} data-testid="pk-choice"
+              onClick={() => setSelected(i)} onDoubleClick={() => void go()}
+              className={cn('flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 py-1.5 text-left transition-colors duration-120', on ? 'bg-accent' : 'hover:bg-accent')}
+            >
+              <ItemTile type={c ? 'login' : 'passkey'} name={c?.label ?? 'New'} emphasis={!!c} size="sm" className="size-8" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-semibold">{c ? c.label : 'Create a new login'}</span>
+                <span className="block truncate text-[11.5px] text-muted-foreground">{c ? c.sub : `Named after ${view.rpName || view.rpId}`}</span>
+              </span>
+              <span aria-hidden className={cn('size-[18px] shrink-0 rounded-full', on ? 'border-[5px] border-foreground' : 'border-[1.5px] border-input')} />
+            </button>
+          );
+        })}
+        {!entries.length && <p className="py-6 text-center text-sm text-muted-foreground">No passkeys saved for this site.</p>}
+      </div>
+
+      <Button size="lg" className="mt-3 w-full" disabled={busy || !entries.length} onClick={() => void go()} data-testid="pk-approve">
+        {busy ? <Loader2 className="animate-spin" /> : null}
+        {create ? 'Save passkey' : pick ? `Continue as ${pick.label}` : 'Sign in'}
+      </Button>
+      <div className="mt-1.5 flex justify-between">
+        <Button variant="ghost" size="sm" onClick={() => void decide('cancel')}>Cancel</Button>
+        <Button variant="ghost" size="sm" className="font-medium text-muted-foreground" onClick={() => void decide('fallback')} title="Hand this request to Chrome instead">Use browser instead</Button>
+      </div>
+      <p className="mt-2 text-center text-[11px] text-muted-foreground">Requested by <span data-testid="pk-full-origin">{view.origin}</span></p>
+    </section>
   );
 }
 
@@ -110,7 +109,7 @@ function Body() {
   const v = q.data;
   if (v.status === 'locked') return <div className="h-full overflow-auto"><Unlock /></div>;
   if (v.status === 'loggedOut') return <div className="h-full overflow-auto"><Login /></div>;
-  return <div className="animate-in-fast flex h-full flex-col gap-3 p-5"><Choices view={v} /></div>;
+  return <div className="animate-in-fast flex h-full flex-col p-4"><Choices view={v} /></div>;
 }
 
 export function PasskeyApp() {

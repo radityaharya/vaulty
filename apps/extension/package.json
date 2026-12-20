@@ -29,5 +29,6 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
     "wxt": "^0.21.3"
-  }
+  },
+  "license": "GPL-3.0-only"
 }

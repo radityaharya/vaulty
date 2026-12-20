@@ -8,9 +8,14 @@
     "./vite": "./vite.ts",
     "./*": "./src/*.ts"
   },
-  "scripts": { "compile": "tsc --noEmit" },
+  "scripts": {
+    "compile": "tsc --noEmit"
+  },
   "dependencies": {
     "@bitwarden/sdk-internal": "^0.2.0-main.1374"
   },
-  "devDependencies": { "typescript": "^5.9.3" }
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
+  "license": "GPL-3.0-only"
 }

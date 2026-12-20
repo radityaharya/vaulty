@@ -28,6 +28,8 @@ export interface WireCipher {
   favorite: boolean;
   reprompt: number;
   key: string | null;
+  /** User id the cipher was encrypted for; required by current Vaultwarden on writes. */
+  encryptedFor?: string | null;
   edit: boolean;
   viewPassword: boolean;
   organizationUseTotp?: boolean;

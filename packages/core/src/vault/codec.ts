@@ -111,7 +111,12 @@ export function decryptCipher(w: WireCipher, ring: KeyRing): CipherView {
  * Encrypt a view back to wire form. New ciphers always get their own cipher key
  * (as the official clients do); existing ones keep theirs.
  */
-export function encryptCipher(v: CipherView, ring: KeyRing, existing?: Pick<WireCipher, 'key'>): WireCipher {
+export function encryptCipher(
+  v: CipherView,
+  ring: KeyRing,
+  existing?: Pick<WireCipher, 'key'>,
+  userId?: string,
+): WireCipher {
   const parent = parentKey(ring, v.organizationId);
   let wrapped: string | null = existing?.key ?? null;
   let key = parent;
@@ -132,6 +137,7 @@ export function encryptCipher(v: CipherView, ring: KeyRing, existing?: Pick<Wire
     favorite: v.favorite,
     reprompt: v.reprompt,
     key: wrapped,
+    encryptedFor: userId ?? null,
     edit: v.edit,
     viewPassword: v.viewPassword,
     revisionDate: v.revisionDate,

@@ -39,7 +39,7 @@ if (existing.ciphers.length) {
   process.exit(0);
 }
 
-const folder = (await api.authed(tok.accessToken, 'POST', '/folders', { name: encryptString('Work', userKey) })).data as any;
+let folder: any; try { folder = (await api.authed(tok.accessToken, "POST", "/folders", { name: encryptString("Work", userKey) })).data; } catch (e: any) { console.log("folders failed", e.status, JSON.stringify(e.body)); process.exit(1); }
 
 const base = (over: Partial<CipherView>): CipherView => ({
   id: '', organizationId: null, folderId: null, collectionIds: [], type: CipherType.Login, name: '', notes: '',
@@ -63,7 +63,8 @@ const items: { view: CipherView; legacy?: boolean }[] = [
 
 for (const { view, legacy } of items) {
   // legacy items are encrypted straight with the user key, exactly like older clients
-  const wire = encryptCipher(view, ring, legacy ? { key: null } : undefined);
-  await api.authed(tok.accessToken, 'POST', '/ciphers', wire);
+  const wire: any = encryptCipher(view, ring, legacy ? { key: null } : undefined, existing.profile.id);
+  wire.id = null;
+  try { await api.authed(tok.accessToken, 'POST', '/ciphers', wire); } catch (e: any) { console.log('cipher failed', view.name, e.status, JSON.stringify(e.body)); process.exit(1); }
 }
 console.log(`seeded folder + ${items.length} ciphers`);

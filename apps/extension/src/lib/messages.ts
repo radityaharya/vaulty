@@ -12,6 +12,9 @@ export type Req =
   | { t: 'login'; email: string; password: string; twoFactor?: TwoFactorInput }
   | { t: 'sendEmailCode' }
   | { t: 'cancelLogin' }
+  | { t: 'externalTwoFactor'; provider: 2 | 6 | 7; remember: boolean }
+  | { t: 'tfWebauthnRequest' }
+  | { t: 'tfWebauthnResult'; id: string; token: string | null; error: string | null }
   | { t: 'unlock'; password: string }
   | { t: 'lock' }
   | { t: 'logout' }
@@ -173,7 +176,7 @@ export function parseReq(raw: unknown): Req | null {
   if (!raw || typeof raw !== 'object') return null;
   const m = raw as Record<string, unknown>;
   switch (m.t) {
-    case 'status': case 'sendEmailCode': case 'cancelLogin': case 'lock': case 'logout':
+    case 'status': case 'sendEmailCode': case 'cancelLogin': case 'tfWebauthnRequest': case 'lock': case 'logout':
     case 'sync': case 'list': case 'touch': case 'getSettings': case 'summary':
       return { t: m.t } as Req;
     case 'login': {
@@ -185,6 +188,14 @@ export function parseReq(raw: unknown): Req | null {
         twoFactor = { provider: tf.provider, token: tf.token, remember: !!tf.remember };
       }
       return { t: 'login', email: m.email, password: m.password, twoFactor };
+    }
+    case 'externalTwoFactor':
+      return (m.provider === 2 || m.provider === 6 || m.provider === 7) && typeof m.remember === 'boolean'
+        ? { t: 'externalTwoFactor', provider: m.provider, remember: m.remember } : null;
+    case 'tfWebauthnResult': {
+      const tok = m.token === null ? null : isStr(m.token) && m.token.length <= 20_000 ? m.token : undefined;
+      const err = m.error === null ? null : isStr(m.error) && m.error.length <= 500 ? m.error : undefined;
+      return isStr(m.id) && m.id.length <= 64 && tok !== undefined && err !== undefined ? { t: 'tfWebauthnResult', id: m.id, token: tok, error: err } : null;
     }
     case 'clipboardClear':
       return typeof m.sec === 'number' && m.sec > 0 && m.sec <= 600 ? { t: 'clipboardClear', sec: m.sec } : null;

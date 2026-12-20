@@ -48,5 +48,15 @@ const pp = generatePassphrase({ numWords: 5, wordSeparator: '.', capitalize: tru
 ok(pp.split('.').length === 5 && pp.split('.').every((w) => /^[A-Z]/.test(w)) && /\d/.test(pp), 'passphrase options honoured', pp);
 ok(generatePassphrase(DEFAULT_PASSPHRASE).split('-').length === 4, 'default passphrase has 4 words');
 
+// ---- Duo redirect parsing (logic only; no Duo tenant was available to run the real prompt)
+const { duoTokenFromUrl, validDuoUrl } = await import('../apps/extension/src/background/duo-url');
+const SRV = 'https://vault.example.com';
+ok(duoTokenFromUrl(`${SRV}/duo-redirect-connector.html?code=abc&state=xyz`, SRV) === 'abc|xyz', 'Duo: token is code|state');
+ok(duoTokenFromUrl(`${SRV}/duo-redirect-connector.html?code=abc`, SRV) === null, 'Duo: missing state gives no token');
+ok(duoTokenFromUrl('https://evil.example/duo-redirect-connector.html?code=a&state=b', SRV) === null, 'Duo: redirect on another origin is ignored');
+ok(duoTokenFromUrl(`${SRV}/other.html?code=a&state=b`, SRV) === null, 'Duo: other pages on the server are ignored');
+ok(validDuoUrl('https://api-123.duosecurity.com/oauth/v1/authorize?x=1'), 'Duo: real Duo host accepted');
+ok(!validDuoUrl('http://api-123.duosecurity.com/x') && !validDuoUrl('https://duosecurity.com.evil.io/x') && !validDuoUrl('javascript:alert(1)') && !validDuoUrl(42), 'Duo: http, lookalike hosts, js: and non-strings refused');
+
 console.log(`${fail ? 'FAILED' : 'ALL PASSED'} ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

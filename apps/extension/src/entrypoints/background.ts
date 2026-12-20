@@ -1,5 +1,6 @@
 import { session } from '@/background/session';
 import { pkDecide, pkView, registerPasskeyListeners } from '@/background/passkeys';
+import { registerTwoFactorListeners, tfResult, tfView } from '@/background/twofactor';
 import { handleContent } from '@/background/content-api';
 import { parseCReq, type BgToContent } from '@/lib/content-protocol';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
@@ -38,6 +39,12 @@ async function handle(req: Req): Promise<unknown> {
     }
     case 'sendEmailCode': return session.sendEmailCode();
     case 'cancelLogin': return session.cancelLogin();
+    case 'externalTwoFactor': {
+      const r = await session.externalTwoFactor(req.provider, req.remember);
+      return r.ok ? { ok: true } : r;
+    }
+    case 'tfWebauthnRequest': return tfView();
+    case 'tfWebauthnResult': tfResult(req.id, req.token, req.error); return null;
     case 'unlock': return session.unlock(req.password);
     case 'lock': return session.lock();
     case 'logout': return session.logout();
@@ -109,6 +116,7 @@ function toTab(tabId: number, msg: BgToContent, frameId?: number) {
 
 export default defineBackground(() => {
   registerPasskeyListeners();
+  registerTwoFactorListeners();
   void applySurface();
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({ id: 'open-side-panel', title: 'Open Vaulty in side panel', contexts: ['action'] });

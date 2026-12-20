@@ -28,3 +28,4 @@ scripts/.seed.json
 public/sdk
 
 apps/extension/public/sdk
+scripts/.seed-2fa.json

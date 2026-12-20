@@ -6,6 +6,7 @@ import { decryptCipher, encryptCipher, type KeyRing } from '@vaulty/core/vault/c
 import { encryptString, encryptFileData, decryptFileData, newCipherKey, unwrapKey, wrapKey } from '@vaulty/core/crypto';
 import { itemKey } from '@vaulty/core/vault/codec';
 import { generateTotp } from '@vaulty/core/totp';
+import { duoToken, webauthnToken } from './twofactor';
 import { decryptString } from '@vaulty/core/crypto';
 import type { CipherInput, ListData, TotpInfo } from '@/lib/messages';
 import type { CipherView, Fido2View, VaultView, WireCipher, WireSync } from '@vaulty/core/vault/types';
@@ -21,6 +22,7 @@ export type LoginResult =
 
 interface PendingLogin {
   email: string; password: string; authHash: string; kdf: KdfConfig; serverUrl: string; deviceId: string;
+  providerData?: Record<string, any>;
 }
 
 const LOCK_ALARM = 'vaulty-lock';
@@ -68,17 +70,16 @@ class SessionManager {
 
     let p = this.pending && this.pending.email === email ? this.pending : null;
     if (!p) {
-      const existing = await getLocal('account');
       const deviceId = (await getLocal('deviceId')) ?? newGuid();
       await setLocal('deviceId', deviceId);
       const kdf = await api.prelogin(email);
       const masterKey = deriveMasterKey(password, email, kdf);
       const authHash = await serverAuthHash(masterKey, password);
       p = { email, password, authHash, kdf, serverUrl: settings.serverUrl, deviceId };
-      // Use the remembered-device token when we have one for this account
-      if (!twoFactor && existing && existing.email === email && existing.twoFactorToken) {
-        twoFactor = { provider: TwoFactorProvider.Remember, token: existing.twoFactorToken };
-      }
+    }
+    if (!twoFactor) {
+      const remembered = (await getLocal('rememberTokens'))?.[email];
+      if (remembered) twoFactor = { provider: TwoFactorProvider.Remember, token: remembered };
     }
 
     try {
@@ -88,13 +89,12 @@ class SessionManager {
       if (!encUserKey) throw new Error('Server did not return an encryption key');
       const userKey = unlockUserKey(encUserKey, p.password, email, tok.kdf);
 
-      const prior = await getLocal('account');
       const account: Account = {
         userId: null, email, serverUrl: p.serverUrl, kdf: tok.kdf, encUserKey,
         encPrivateKey: tok.privateKey ?? tok.raw?.AccountKeys?.publicKeyEncryptionKeyPair?.wrappedPrivateKey ?? null,
         refreshToken: tok.refreshToken, deviceId: p.deviceId,
-        twoFactorToken: tok.twoFactorToken ?? (prior?.email === email ? prior.twoFactorToken : null),
       };
+      if (tok.twoFactorToken) await setLocal('rememberTokens', { ...((await getLocal('rememberTokens')) ?? {}), [email]: tok.twoFactorToken });
       this.pending = null;
       await setLocal('account', account);
       await this.setUnlocked(userKey, tok.accessToken, tok.expiresIn);
@@ -104,9 +104,10 @@ class SessionManager {
       if (e instanceof TwoFactorRequiredError) {
         // A stale remember-token is rejected as "two factor required" again: drop it.
         if (twoFactor?.provider === TwoFactorProvider.Remember) {
-          const acc = await getLocal('account');
-          if (acc) await setLocal('account', { ...acc, twoFactorToken: null });
+          const { [email]: _stale, ...rest } = (await getLocal('rememberTokens')) ?? {};
+          await setLocal('rememberTokens', rest);
         }
+        p.providerData = e.providerData;
         this.pending = p;
         return { ok: false, twoFactor: { providers: e.providers, data: e.providerData } };
       }
@@ -119,6 +120,18 @@ class SessionManager {
     if (!this.pending) throw new Error('No login in progress');
     const api = new ApiClient(this.pending.serverUrl);
     await api.sendEmailLogin(this.pending.email, this.pending.authHash, this.pending.deviceId);
+  }
+
+  /** Duo and WebAuthn need a browser surface; the resulting one-shot token is submitted like any other code. */
+  async externalTwoFactor(provider: 2 | 6 | 7, remember: boolean): Promise<LoginResult> {
+    const p = this.pending;
+    if (!p) throw new Error('No login in progress');
+    const data = p.providerData?.[String(provider)] ?? p.providerData?.[provider];
+    if (!data) throw new Error('This method is not available for the account');
+    const token = provider === 7
+      ? await webauthnToken(data)
+      : await duoToken(data.AuthUrl ?? data.authUrl, p.serverUrl);
+    return this.login(p.email, p.password, { provider, token, remember });
   }
 
   cancelLogin() { this.pending = null; }

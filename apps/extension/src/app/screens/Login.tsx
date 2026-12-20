@@ -11,8 +11,9 @@ import { settingsQ } from '../lib/queries';
 import { AuthShell } from '../components/AuthShell';
 
 type Tf = { providers: number[]; data: Record<string, any> };
-const NAMES: Record<number, string> = { 0: 'Authenticator app', 1: 'Email', 2: 'Duo', 3: 'YubiKey', 7: 'Security key', 8: 'Recovery code' };
-const SUPPORTED = [0, 1, 8];
+const NAMES: Record<number, string> = { 0: 'Authenticator app', 1: 'Email', 2: 'Duo', 3: 'YubiKey', 6: 'Duo (organization)', 7: 'Security key', 8: 'Recovery code' };
+const SUPPORTED = [0, 1, 2, 3, 6, 7, 8];
+const EXTERNAL = [2, 6, 7];
 
 export function Login() {
   const qc = useQueryClient();
@@ -39,10 +40,27 @@ export function Login() {
       });
       if (res.ok) { setPassword(''); await refresh(); return; }
       const first = res.twoFactor.providers.find((p) => SUPPORTED.includes(p));
-      setTf(res.twoFactor);
-      setProvider(first ?? res.twoFactor.providers[0] ?? 0);
+      // The server never lists the recovery code, but it is always accepted as a way in.
+      const providers = res.twoFactor.providers.includes(8) ? res.twoFactor.providers : [...res.twoFactor.providers, 8];
+      setTf({ ...res.twoFactor, providers });
+      setProvider(first ?? providers[0] ?? 0);
       setCode('');
       if (tf) setError('That code was not accepted. Try again.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function external() {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await send<{ ok: true } | { ok: false; twoFactor: Tf }>({ t: 'externalTwoFactor', provider: provider as 2 | 6 | 7, remember });
+      if (res.ok) { setPassword(''); await refresh(); return; }
+      setTf({ ...res.twoFactor, providers: res.twoFactor.providers.includes(8) ? res.twoFactor.providers : [...res.twoFactor.providers, 8] });
+      setError('That was not accepted. Try again.');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -88,11 +106,19 @@ export function Login() {
               {provider === TwoFactorProvider.Email && (
                 <Button type="button" variant="outline" size="sm" onClick={sendMail}>{mailSent ? 'Code sent. Send again' : 'Email me a code'}</Button>
               )}
-              <div className="grid gap-1.5">
-                <Label htmlFor="code">{provider === TwoFactorProvider.RecoveryCode ? 'Recovery code' : 'Verification code'}</Label>
-                <Input id="code" autoFocus autoComplete="one-time-code" inputMode={provider === 8 ? 'text' : 'numeric'} required
-                  className="font-mono tracking-widest" value={code} onChange={(e) => setCode(e.target.value)} />
-              </div>
+              {EXTERNAL.includes(provider) ? (
+                <Button type="button" data-testid="tf-launch" disabled={busy} onClick={() => void external()}>
+                  {busy ? <Loader2 className="animate-spin" /> : null}
+                  {provider === TwoFactorProvider.WebAuthn ? 'Use security key' : 'Continue with Duo'}
+                </Button>
+              ) : (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="code">{provider === TwoFactorProvider.RecoveryCode ? 'Recovery code' : provider === TwoFactorProvider.Yubikey ? 'YubiKey' : 'Verification code'}</Label>
+                  <Input id="code" autoFocus autoComplete="one-time-code" inputMode={provider === 8 || provider === 3 ? 'text' : 'numeric'} required
+                    placeholder={provider === TwoFactorProvider.Yubikey ? 'Touch your YubiKey' : undefined}
+                    className="font-mono tracking-widest" value={code} onChange={(e) => setCode(e.target.value)} />
+                </div>
+              )}
               <label className="text-muted-foreground flex items-center justify-between text-xs">
                 Remember this device
                 <Switch checked={remember} onCheckedChange={setRemember} />
@@ -107,7 +133,7 @@ export function Login() {
       {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
 
       <div className="flex flex-col gap-2">
-        <Button type="submit" disabled={busy || (!!tf && !SUPPORTED.includes(provider))}>
+        <Button type="submit" className={tf && EXTERNAL.includes(provider) ? 'hidden' : undefined} disabled={busy || (!!tf && !SUPPORTED.includes(provider))}>
           {busy ? <Loader2 className="animate-spin" /> : null}
           {tf ? 'Verify' : 'Continue'}
           {!busy && <ArrowRight />}

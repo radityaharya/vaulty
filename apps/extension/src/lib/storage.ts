@@ -36,8 +36,6 @@ export interface Account {
   encPrivateKey: string | null;
   refreshToken: string;
   deviceId: string;
-  /** "remember device" 2FA token per account */
-  twoFactorToken: string | null;
 }
 
 export interface LocalSchema {
@@ -46,6 +44,8 @@ export interface LocalSchema {
   sync: WireSync | null;
   syncedAt: number;
   deviceId: string;
+  /** "Remember this device" 2FA tokens by email. Kept across logout (like the official clients); a token alone cannot log in. */
+  rememberTokens: Record<string, string>;
 }
 
 export interface SessionSchema {
@@ -57,6 +57,8 @@ export interface SessionSchema {
   vaultVersion: number;
   /** A just-submitted login waiting for the user to confirm saving it. In memory only; cleared on lock and after 2 minutes. */
   pending: PendingSave;
+  /** A WebAuthn 2FA challenge waiting for the twofactor.html window. */
+  tfWebauthn: { id: string; data: unknown };
 }
 
 export interface PendingSave {

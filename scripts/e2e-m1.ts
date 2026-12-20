@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const seed = JSON.parse(readFileSync(new URL('./.seed.json', import.meta.url), 'utf8'));
-const ext = new URL('../.output/chrome-mv3', import.meta.url).pathname;
+const ext = new URL('../apps/extension/.output/chrome-mv3', import.meta.url).pathname;
 
 // Independent RFC 6238 generator (node crypto), used to cross-check the server accepts it
 function totp(secret: string, t = Date.now()) {

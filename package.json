@@ -1,41 +1,22 @@
 {
-  "name": "vaulty",
-  "version": "0.1.0",
+  "name": "vaulty-monorepo",
   "private": true,
-  "description": "A fast, lean Vaultwarden client for Chrome (MV3).",
+  "description": "Vaulty: a fast, lean Vaultwarden client (Chrome MV3 extension).",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "wxt",
-    "build": "wxt build",
-    "zip": "wxt zip",
-    "compile": "tsc --noEmit",
-    "postinstall": "wxt prepare"
-  },
-  "dependencies": {
-    "@base-ui/react": "^1.10.0",
-    "@bitwarden/sdk-internal": "^0.2.0-main.1374",
-    "@fontsource-variable/geist": "^5.3.1",
-    "@fontsource-variable/geist-mono": "^5.3.1",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "cn": "^0.5.2",
-    "fuse.js": "^7.5.0",
-    "lucide-react": "^1.94.0",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "tldts": "^7.6.10",
-    "zustand": "^5.1.0"
+    "dev": "bun run --filter @vaulty/extension dev",
+    "build": "bun run --filter '*' build",
+    "build:ext": "bun run --filter @vaulty/extension build",
+    "compile": "bun run --filter '*' compile",
+    "zip": "bun run --filter @vaulty/extension zip"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/chrome": "^0.3.10",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@wxt-dev/module-react": "^1.1.5",
+    "@types/bun": "latest",
     "puppeteer-core": "^26.3.0",
-    "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.3",
-    "web-ext": "^10.5.0",
-    "wxt": "^0.21.3"
+    "typescript": "^5.9.3"
   }
 }

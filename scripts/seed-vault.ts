@@ -1,10 +1,10 @@
 // Populates the local test account with encrypted items, using the app's own codec.
 import { createHmac } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { ApiClient, TwoFactorProvider } from '../src/lib/api/client';
-import { deriveMasterKey, serverAuthHash, unlockUserKey, encryptString } from '../src/lib/crypto';
-import { encryptCipher } from '../src/lib/vault/codec';
-import { CipherType, type CipherView } from '../src/lib/vault/types';
+import { ApiClient, TwoFactorProvider } from '@vaulty/core/api/client';
+import { deriveMasterKey, serverAuthHash, unlockUserKey, encryptString } from '@vaulty/core/crypto';
+import { encryptCipher } from '@vaulty/core/vault/codec';
+import { CipherType, type CipherView } from '@vaulty/core/vault/types';
 
 const seedPath = new URL('./.seed.json', import.meta.url);
 const seed = JSON.parse(readFileSync(seedPath, 'utf8'));

@@ -1,10 +1,10 @@
-import { ApiClient, ApiError, InvalidGrantError, TwoFactorRequiredError, TwoFactorProvider, type TwoFactorInput } from '@/lib/api/client';
-import { loadSdk } from '@/lib/sdk/wasm';
-import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEmail, serverAuthHash, unlockUserKey, type KdfConfig } from '@/lib/crypto';
-import { fromB64, toB64, fromUtf8 } from '@/lib/b64';
-import { decryptCipher, type KeyRing } from '@/lib/vault/codec';
-import { decryptString } from '@/lib/crypto';
-import type { CipherView, VaultView, WireSync } from '@/lib/vault/types';
+import { ApiClient, ApiError, InvalidGrantError, TwoFactorRequiredError, TwoFactorProvider, type TwoFactorInput } from '@vaulty/core/api/client';
+import { loadSdk } from '@vaulty/core/sdk/wasm';
+import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEmail, serverAuthHash, unlockUserKey, type KdfConfig } from '@vaulty/core/crypto';
+import { fromB64, toB64, fromUtf8 } from '@vaulty/core/b64';
+import { decryptCipher, type KeyRing } from '@vaulty/core/vault/codec';
+import { decryptString } from '@vaulty/core/crypto';
+import type { CipherView, VaultView, WireSync } from '@vaulty/core/vault/types';
 import {
   getLocal, getSession, getSettings, removeLocal, removeSession, setLocal, setSession, type Account,
 } from '@/lib/storage';

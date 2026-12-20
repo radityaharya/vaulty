@@ -1,0 +1,16 @@
+{
+  "name": "@vaulty/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Platform-agnostic Vaultwarden client core: SDK wasm loader, crypto, API client, vault codec.",
+  "exports": {
+    "./vite": "./vite.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": { "compile": "tsc --noEmit" },
+  "dependencies": {
+    "@bitwarden/sdk-internal": "^0.2.0-main.1374"
+  },
+  "devDependencies": { "typescript": "^5.9.3" }
+}

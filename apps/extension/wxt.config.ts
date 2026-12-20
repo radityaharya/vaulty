@@ -1,12 +1,8 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copySdkWasm } from '@vaulty/core/vite';
 
-// Ship the SDK wasm as real files (fetched + instantiated manually at runtime).
-mkdirSync('public/sdk', { recursive: true });
-for (const f of ['bitwarden_wasm_internal_bg.wasm', 'bitwarden_wasm_internal_bg.mvp.wasm']) {
-  copyFileSync(`node_modules/@bitwarden/sdk-internal/${f}`, `public/sdk/${f}`);
-}
+copySdkWasm('public');
 
 export default defineConfig({
   srcDir: 'src',

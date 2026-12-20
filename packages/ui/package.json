@@ -1,0 +1,31 @@
+{
+  "name": "@vaulty/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared design tokens and shadcn/ui (Base UI) components.",
+  "exports": {
+    "./theme.css": "./src/theme.css",
+    "./primitives/*": "./src/primitives/*.tsx",
+    "./lib/*": "./src/lib/*.ts"
+  },
+  "scripts": { "compile": "tsc --noEmit" },
+  "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.94.0"
+  },
+  "peerDependencies": { "react": "^19", "react-dom": "^19", "tailwindcss": "^4" },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  }
+}

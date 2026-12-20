@@ -1,5 +1,5 @@
-import type { KdfConfig } from './crypto';
-import type { WireSync } from './vault/types';
+import type { KdfConfig } from '@vaulty/core/crypto';
+import type { WireSync } from '@vaulty/core/vault/types';
 
 export interface Settings {
   serverUrl: string;

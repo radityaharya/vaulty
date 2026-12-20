@@ -1,5 +1,5 @@
 import puppeteer from 'puppeteer-core';
-const ext = new URL('../.output/chrome-mv3', import.meta.url).pathname;
+const ext = new URL('../apps/extension/.output/chrome-mv3', import.meta.url).pathname;
 const browser = await puppeteer.launch({
   executablePath: '/usr/bin/google-chrome',
   headless: true,

@@ -1,6 +1,6 @@
-import type { TwoFactorInput } from './api/client';
+import type { TwoFactorInput } from '@vaulty/core/api/client';
 import type { Settings } from './storage';
-import type { VaultView } from './vault/types';
+import type { VaultView } from '@vaulty/core/vault/types';
 
 export type Status = 'loggedOut' | 'locked' | 'unlocked';
 

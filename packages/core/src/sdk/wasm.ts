@@ -1,3 +1,4 @@
+/// <reference path="./shims.d.ts" />
 // Manual instantiation of the Bitwarden SDK wasm (no bundler wasm plugin).
 // The .wasm imports exactly one module, "./bitwarden_wasm_internal_bg.js".
 import * as bg from '@bitwarden/sdk-internal/bitwarden_wasm_internal_bg.js';
@@ -17,11 +18,24 @@ function simdSupported(): boolean {
   }
 }
 
+let baseUrl: string | undefined;
+
+/** Where the `sdk/*.wasm` files are served from. Defaults to the extension root, or "/" on the web. */
+export function configureSdk(opts: { baseUrl: string }) {
+  baseUrl = opts.baseUrl.replace(/\/?$/, '/');
+}
+
+function wasmUrl(file: string): string {
+  const rt = (globalThis as { chrome?: { runtime?: { getURL?: (p: string) => string } } }).chrome?.runtime;
+  if (baseUrl) return `${baseUrl}sdk/${file}`;
+  return rt?.getURL ? rt.getURL(`/sdk/${file}`) : `/sdk/${file}`;
+}
+
 let ready: Promise<void> | null = null;
 
 export function loadSdk(): Promise<void> {
   ready ??= (async () => {
-    const url = chrome.runtime.getURL(simdSupported() ? '/sdk/bitwarden_wasm_internal_bg.wasm' : '/sdk/bitwarden_wasm_internal_bg.mvp.wasm');
+    const url = wasmUrl(simdSupported() ? 'bitwarden_wasm_internal_bg.wasm' : 'bitwarden_wasm_internal_bg.mvp.wasm');
     const res = await fetch(url);
     const bytes = await res.arrayBuffer();
     const { instance } = await WebAssembly.instantiate(bytes, {

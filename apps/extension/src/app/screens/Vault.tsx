@@ -105,7 +105,7 @@ function Chips() {
         <button key={id} type="button" aria-pressed={scope === id} onClick={() => setScope(id)}
           className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium',
             scope === id ? 'border-primary bg-primary font-semibold text-primary-foreground' : 'border-input hover:bg-accent')}>
-          {label}{id === 'all' && <span className="text-[11px] text-brand-on-primary tabular-nums">{applyScope(items, 'all').length}</span>}
+          {label}{id === 'all' && <span className={cn('text-[11px] tabular-nums', scope === id ? 'text-brand-on-primary' : 'text-muted-foreground')}>{applyScope(items, 'all').length}</span>}
         </button>
       ))}
     </div>
@@ -156,6 +156,7 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
   const scope = useScope();
   const sort = useSort();
   const [narrowActive, setNarrowActive] = useState(0);
+  const [keyboard, setKeyboard] = useState(false);
   const [folderDlg, setFolderDlg] = useState<null | { id: string | null; name: string }>(null);
   const [newOpen, setNewOpen] = useState(false);
   const editing = mode !== 'view';
@@ -172,8 +173,7 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
   const detailId = wide ? (editing ? id : rows.some((r) => r.id === id) ? id : rows[0]?.id) : id;
   const active = wide ? Math.max(0, rows.findIndex((r) => r.id === (id ?? detailId))) : Math.min(narrowActive, Math.max(0, rows.length - 1));
 
-  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 8 });
-  useEffect(() => { if (rows.length) virt.scrollToIndex(active); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
+  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 12 });
   useEffect(() => { setNarrowActive(0); scroller.current?.scrollTo({ top: 0 }); }, [query, scope, sort]);
 
   useEffect(() => {
@@ -189,6 +189,8 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
   const openItem = (itemId: string, replace = false) => void nav({ to: '/item/$id', params: { id: itemId }, replace });
   const move = (next: number) => {
     const n = Math.max(0, Math.min(next, rows.length - 1));
+    virt.scrollToIndex(n);
+    setKeyboard(true);
     if (!wide) setNarrowActive(n);
     else if (rows[n]) openItem(rows[n].id, true);
   };
@@ -267,7 +269,7 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
             </div>
           )}
           <Chips />
-          <div ref={scroller} id="vault-list" role="listbox" aria-label="Vault items" className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+          <div ref={scroller} id="vault-list" role="listbox" aria-label="Vault items" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1 [contain:strict]">
             {isPending && Array.from({ length: 7 }, (_, i) => (
               <div key={i} className="flex items-center gap-[11px] px-2" style={{ height: ROW }}>
                 <Skeleton className="size-9 rounded-md" />
@@ -294,8 +296,8 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
                       title={<>{it.name}{it.favorite && <Star className="mb-0.5 ml-1 inline size-3 fill-current text-[#D99A1B]" aria-label="Favorite" />}</>}
                       subtitle={it.username || it.hosts[0] || typeLabel(it.type)}
                       actions={<RowActions item={it} />} badge={badge(it.id)}
-                      selected={sel && (wide || (!!raw))}
-                      onClick={() => openItem(it.id, wide)} onMouseMove={() => !wide && v.index !== narrowActive && setNarrowActive(v.index)} />
+                      selected={sel && (wide || !!raw || keyboard)}
+                      onClick={() => openItem(it.id, wide)} onPointerDown={() => setKeyboard(false)} />
                   );
                 })}
               </div>

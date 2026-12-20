@@ -2,9 +2,11 @@ import { Check } from "lucide-react"
 import { toast } from "sonner"
 
 /**
- * "Password copied · Clipboard clears in 28s" with a lime countdown bar.
+ * "Password copied · Clipboard clears in 30s". Stays up for a few seconds; the bar shows how long is left.
  * Always ink, in both themes (it floats over content).
  */
+const SHOWN_MS = 3500
+
 export function showCopyToast(what: string, clearAfter = 30, onClearNow?: () => void) {
   toast.custom(
     (id) => (
@@ -15,10 +17,10 @@ export function showCopyToast(what: string, clearAfter = 30, onClearNow?: () => 
           <div className="text-[11.5px] text-[#B9B4A7]">Clipboard clears in {clearAfter}s</div>
         </div>
         <button className="h-8 rounded-sm bg-[#2E2B23] px-[11px] text-[12.5px] font-semibold" onClick={() => { onClearNow?.(); toast.dismiss(id) }}>Clear now</button>
-        <span aria-hidden className="absolute bottom-0 left-0 h-[3px] w-full origin-left bg-brand motion-safe:animate-[vaulty-drain_linear_forwards]" style={{ animationDuration: `${clearAfter}s` }} />
+        <span aria-hidden className="absolute bottom-0 left-0 h-[3px] w-full origin-left bg-brand motion-safe:animate-[vaulty-drain_linear_forwards]" style={{ animationDuration: `${SHOWN_MS}ms` }} />
       </div>
     ),
-    { duration: clearAfter * 1000 }
+    { duration: SHOWN_MS }
   )
 }
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
-import { KeyRound, Lock, Settings2, Shield, Vault, WandSparkles } from "lucide-react"
+import { Keyhole } from "../AuthShell"
+import { Lock, Settings2, Shield, Vault, WandSparkles } from "lucide-react"
 import { cn } from "@vaulty/ui/lib/utils"
 
 export type Section = "vault" | "generate" | "health" | "settings"
@@ -32,7 +33,7 @@ export function BottomNav({ active, healthIssues = 0, onNavigate }: { active: Se
 export function Rail({ active, healthIssues = 0, onNavigate, onLock }: { active: Section; healthIssues?: number; onNavigate: (s: Section) => void; onLock: () => void }) {
   return (
     <nav aria-label="Sections" className="flex w-14 shrink-0 flex-col items-center gap-1.5 bg-[#16140F] pb-3 pt-3.5 dark:bg-[#0A0908]">
-      <span aria-hidden className="mb-3.5 flex size-8 items-center justify-center rounded-md bg-brand text-[#16140F]"><KeyRound className="size-4" /></span>
+      <span aria-hidden className="mb-3.5 flex size-8 items-center justify-center rounded-md bg-brand text-[#16140F]"><Keyhole className="size-5" /></span>
       {NAV.slice(0, 3).map(({ id, label, icon: Icon }) => (
         <button key={id} aria-label={label} aria-current={active === id ? "page" : undefined} onClick={() => onNavigate(id)}
           className={cn("relative flex size-10 items-center justify-center rounded-[11px]", active === id ? "bg-[#2E2B23] text-[#F5F3EE]" : "text-[#A9A496] hover:bg-[#2A2720]")}>

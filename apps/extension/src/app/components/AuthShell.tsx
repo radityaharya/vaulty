@@ -1,12 +1,20 @@
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { Eye, EyeOff, KeyRound, Settings } from 'lucide-react';
+import { Eye, EyeOff, Settings } from 'lucide-react';
 import { cn } from '@vaulty/ui/lib/utils';
 
-/** Ink tile with the lime key, the one logo mark used on every surface. */
+/** Ink tile with the lime keyhole, the one logo mark used on every surface. */
+export function Keyhole({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" className={className} style={style}>
+      <circle cx="12" cy="9.75" r="4.5" /><rect x="10.5" y="12.75" width="3" height="6.75" rx="1.5" />
+    </svg>
+  );
+}
+
 export function Brand({ size = 30, className }: { size?: number; className?: string }) {
   return (
     <span aria-hidden className={cn('flex shrink-0 items-center justify-center rounded-[9px] bg-tile text-brand', className)} style={{ width: size, height: size }}>
-      <KeyRound style={{ width: size * 0.5, height: size * 0.5 }} />
+      <Keyhole style={{ width: size * 0.6, height: size * 0.6 }} />
     </span>
   );
 }

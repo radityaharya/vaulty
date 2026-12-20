@@ -218,7 +218,7 @@ export default defineContentScript({
       } catch { return; }
       if (anchor !== el) return;
       trigger = h('button', status === 'locked' ? 'trigger locked' : 'trigger', undefined, { type: 'button', 'aria-label': 'Open Vaulty autofill menu', tabindex: '-1' });
-      trigger.append(icon('key-round'));
+      trigger.append(icon('keyhole'));
       trigger.addEventListener('mousedown', (e) => e.preventDefault());
       trigger.addEventListener('click', () => (menu ? closeMenu() : void openMenu()));
       root.append(trigger);

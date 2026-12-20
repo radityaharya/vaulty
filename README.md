@@ -4,6 +4,20 @@
 
 A Chrome extension (Manifest V3) for [Vaultwarden](https://github.com/dani-garcia/vaultwarden). It logs in, syncs, decrypts and autofills your vault, creates and uses passkeys, and has no remote code.
 
+<p align="center">
+  <img src="docs/screenshots/vault-light.png" width="260" alt="Vault, light">
+  <img src="docs/screenshots/vault-dark.png" width="260" alt="Vault, dark">
+  <img src="docs/screenshots/wide-light.png" width="420" alt="Two panes">
+</p>
+
+## Install
+
+```sh
+bun install && bun run build
+```
+
+Open `chrome://extensions`, turn on Developer mode, choose Load unpacked and pick `apps/extension/.output/chrome-mv3`. Or download the CI build: `gh run download -R radityaharya/vaulty -n vaulty-chrome-mv3`.
+
 ## Features
 
 - Login with email and master password, and two-step verification: authenticator app, email, YubiKey OTP, Duo, security key (WebAuthn), recovery code, remember this device

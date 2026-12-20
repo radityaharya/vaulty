@@ -142,19 +142,22 @@ export default defineContentScript({
         let matches: CMatch[] = [];
         try { matches = await call<CMatch[]>({ c: 'matches', kind: k === 'otp' ? 'otp' : 'login' }); } catch { /* shown as empty */ }
         if (a !== anchor || menu !== m) return;
+        const newPw = k === 'password' && a.autocomplete === 'new-password';
+        const genRow = () => row(icon('wand-sparkles'), 'Generate password', 'Fill a strong, unique password', () => void generate());
+        if (newPw) { m.append(genRow()); if (matches.length) m.append(h('div', 'sep')); }
         if (matches.length) m.append(h('div', 'head', k === 'otp' ? 'One-time codes' : 'Logins for this site'));
         for (const x of matches) {
           const sub = k === 'otp' ? 'Fill one-time code' : x.username || 'No username';
           m.append(row(document.createTextNode(x.name.slice(0, 1).toUpperCase() || '?'), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : undefined));
         }
-        if (!matches.length) {
+        if (!matches.length && !newPw) {
           const e = h('div', 'empty');
           e.append(h('div', 'name', k === 'otp' ? 'No authenticator codes' : 'No saved logins'), h('div', 'sub', 'Nothing in your vault matches this site.'));
           m.append(e);
         }
-        if (k === 'password') {
+        if (k === 'password' && !newPw) {
           if (matches.length) m.append(h('div', 'sep'));
-          m.append(row(icon('wand-sparkles'), 'Generate password', 'Fill a strong, unique password', () => void generate()));
+          m.append(genRow());
         }
       }
       root.append(m);

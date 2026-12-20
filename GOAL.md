@@ -37,9 +37,11 @@ Done means every box below is checked, with evidence (test output or screenshots
 - [ ] Steam TOTP: renders, and the code format is checked, but there is no independent Steam implementation yet
 
 ### 4. Page integration
-- [ ] Content scripts via WXT shadow-DOM UI: inline autofill menu, in-page TOTP popup, save/update prompt, context menu, keyboard shortcut
-- [ ] Shadow-DOM hardening: `@property` workaround, px sizing, Base UI portals inside the shadow root, `all: initial`
-- [ ] Menu looks identical on 3+ differently styled sites (one hostile global CSS, one non-16px root), with screenshots
+- [x] Content script via WXT `createShadowRootUi` (closed shadow root): inline autofill menu (keyboard + mouse), in-page TOTP, generate-password, save/update prompt. `scripts/e2e-m4.ts` (29 checks) and `scripts/e2e-m4b.ts` (20 checks) run against the real server and four local sites; TOTP is compared with the independent generator.
+- [ ] Context-menu entries ("Fill with Vaulty", "Generate password") and the Ctrl+Shift+L shortcut are registered and wired to the content script, but **not exercised**: headless puppeteer cannot click the native context menu or send extension commands.
+- [x] Shadow-DOM hardening: no `@property` or `rem` in the shipped content CSS (grep-checked), px sizing, plain-CSS component set with `all: initial`, DOM built without innerHTML (Trusted Types safe), host element pinned with inline `!important` and shown in the top layer (`popover`) so page `filter`/`transform` rules cannot touch it. Base UI portals are N/A: the content UI deliberately does not use Base UI.
+- [x] Menu looks identical on 4 sites (normal, hostile global CSS, 10px root, 26px root): computed metrics equal and the menu interior is byte-identical in screenshots. Screenshots: `docs/screenshots/12-inline-menu-*.png`, `13-save-prompt-hostile.png`.
+- [ ] Not tested: iframes (`allFrames` is on, but only top-frame pages were tested), sites with a strict CSP or Trusted Types enforced, shadow-DOM login forms on the host page, multi-step logins where the username and password are on different pages.
 
 ### 5. Passkeys
 - [ ] MAIN-world script overriding `navigator.credentials` (create and get)

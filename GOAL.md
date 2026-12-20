@@ -50,8 +50,11 @@ Done means every box below is checked, with evidence (test output or screenshots
 - Honest notes: the SDK has no ES256 signer, so P-256 keygen and signing use platform WebCrypto (the Bitwarden clients do the same); this is the one place crypto is not through the SDK WASM. Attestation is `none` and the credential is a synced one (BE/BS flags, counter 0). Not tested: passkeys.dev, conditional UI (stays with Chrome), iframes (fall back to Chrome), a hardware key, ES256-less relying parties (fall back), a user-verification prompt (approval counts as UV).
 
 ### 6. Polish
-- [ ] Options page: server URL, security, appearance, shortcuts, autofill and passkey settings
-- [ ] Real icons, motion, empty and error states, a11y pass
+- [x] Options page (`options.html`, opens in a tab): server URL (validated: https, or http for localhost; locked while logged in; enforced in the background, not just the UI), lock timeout, idle lock, clipboard clearing, autofill/save/passkey switches, theme, toolbar surface, shortcuts read from `chrome.commands`. `scripts/e2e-m6.ts` (36 checks) clicks every control and reads the stored setting back. Screenshots `22-options-{light,dark}.png`.
+- [x] Real icons: own vector mark (`public/icon.svg`), PNGs rendered by `scripts/make-icons.ts`; the WXT placeholder is removed. Login, 2FA and Unlock share one `AuthShell`, screenshots retaken (`01`, `02`, `05`, `06`, `23`).
+- [x] The lock-timeout alarm is exercised for real: a 6 s timeout locks the vault, `touch` restarts the countdown, and `userKey` is gone from `storage.session` afterwards.
+- [x] A11y spot checks: every switch, radio and auth control has an accessible name (asserted); keyboard operation of switches; `prefers-reduced-motion` disables the fade-in; keyboard-first lists and the approval window.
+- [ ] Not done / not verified: a full screen-reader pass, a contrast audit, empty/error states beyond the vault list and inline errors, idle lock (`chrome.idle` cannot be triggered headless), the real toolbar click and side-panel host.
 - [ ] Stretch, only if time allows: Sends, attachments, SSO, login with device
 
 ## Acceptance criteria

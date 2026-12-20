@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { send } from '@/lib/messages';
 import { TwoFactorProvider } from '@vaulty/core/api/client';
 import { Button } from '@vaulty/ui/primitives/button';
@@ -8,6 +8,7 @@ import { Label } from '@vaulty/ui/primitives/label';
 import { Switch } from '@vaulty/ui/primitives/switch';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { settingsQ } from '../lib/queries';
+import { AuthShell } from '../components/AuthShell';
 
 type Tf = { providers: number[]; data: Record<string, any> };
 const NAMES: Record<number, string> = { 0: 'Authenticator app', 1: 'Email', 2: 'Duo', 3: 'YubiKey', 7: 'Security key', 8: 'Recovery code' };
@@ -57,12 +58,7 @@ export function Login() {
   const host = !settings ? '' : (() => { try { return new URL(settings!.serverUrl).host; } catch { return settings?.serverUrl ?? ''; } })();
 
   return (
-    <form onSubmit={submit} className="animate-in-fast flex min-h-full flex-col justify-center gap-5 px-6 py-8">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground"><ShieldCheck size={20} /></span>
-        <h1 className="text-lg font-semibold tracking-tight">{tf ? 'Two-step verification' : 'Log in to Vaulty'}</h1>
-        <p className="text-muted-foreground text-xs">{tf ? NAMES[provider] ?? 'Verification required' : host}</p>
-      </div>
+    <AuthShell title={tf ? 'Two-step verification' : 'Log in to Vaulty'} subtitle={tf ? NAMES[provider] ?? 'Verification required' : host} onSubmit={submit}>
 
       {!tf ? (
         <div className="flex flex-col gap-3">
@@ -118,6 +114,6 @@ export function Login() {
         </Button>
         {tf && <Button type="button" variant="ghost" size="sm" onClick={() => { void send({ t: 'cancelLogin' }); setTf(null); setError(''); }}>Back</Button>}
       </div>
-    </form>
+    </AuthShell>
   );
 }

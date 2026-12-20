@@ -66,6 +66,7 @@ await sp.screenshot({ path: out('05-sidepanel-light') });
 await send(page, { t: 'lock' });
 await sp.waitForSelector('input[type=password]', { timeout: 5000 });
 console.log('side panel reacted live to lock: yes');
+await new Promise((r) => setTimeout(r, 400)); // let the fade-in finish
 await sp.screenshot({ path: out('06-sidepanel-locked') });
 
 console.log('errors:', JSON.stringify(errors));

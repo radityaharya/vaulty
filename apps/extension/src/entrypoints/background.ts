@@ -69,6 +69,14 @@ async function handle(req: Req): Promise<unknown> {
       for (const [k, v] of Object.entries(req.patch)) {
         if (SETTING_KEYS.has(k) && typeof v === typeof (DEFAULT_SETTINGS as any)[k]) (patch as any)[k] = v;
       }
+      if (patch.serverUrl !== undefined) {
+        if ((await session.status()) !== 'loggedOut') throw new Error('Log out before changing the server.');
+        let u: URL;
+        try { u = new URL(patch.serverUrl.trim()); } catch { throw new Error('Enter a full URL, like https://vault.example.com'); }
+        const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname.endsWith('.localhost');
+        if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('Use https:// (http:// is only allowed for localhost).');
+        patch.serverUrl = u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/$/, ''));
+      }
       await setLocal('settings', { ...(await getSettings()), ...patch });
       if ('lockTimeoutMin' in patch) await session.touch();
       return getSettings();

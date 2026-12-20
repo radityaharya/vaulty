@@ -17,7 +17,17 @@ const item = createRoute({
   path: '/item/$id',
   component: function ItemRoute() { return <Vault id={item.useParams().id} />; },
 });
-const routeTree = root.addChildren([index, item]);
+const edit = createRoute({
+  getParentRoute: () => root,
+  path: '/edit/$id',
+  component: function EditRoute() { return <Vault id={edit.useParams().id} mode="edit" />; },
+});
+const create = createRoute({
+  getParentRoute: () => root,
+  path: '/new/$type',
+  component: function NewRoute() { return <Vault mode="new" newType={Number(create.useParams().type)} />; },
+});
+const routeTree = root.addChildren([index, item, edit, create]);
 
 const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/'] }), defaultPreload: false });
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }

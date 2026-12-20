@@ -1,4 +1,6 @@
 import { session } from '@/background/session';
+import { loadSdk } from '@vaulty/core/sdk/wasm';
+import { generatePassphrase, generatePassword } from '@vaulty/core/generator';
 import { parseReq, type Req, type Res, type StatusInfo } from '@/lib/messages';
 import { DEFAULT_SETTINGS, getLocal, getSettings, setLocal, type Settings } from '@/lib/storage';
 
@@ -43,6 +45,17 @@ async function handle(req: Req): Promise<unknown> {
       return c;
     }
     case 'touch': return session.touch();
+    case 'saveCipher': return session.saveCipher(req.cipher);
+    case 'deleteCipher': return session.deleteCipher(req.id, req.permanent);
+    case 'restoreCipher': return session.restoreCipher(req.id);
+    case 'setFavorite': return session.setFavorite(req.id, req.favorite);
+    case 'saveFolder': return session.saveFolder(req.id, req.name);
+    case 'deleteFolder': return session.deleteFolder(req.id);
+    case 'totp': return session.totp(req.id);
+    case 'generate': {
+      await loadSdk();
+      return req.kind === 'password' ? generatePassword(req.opts) : generatePassphrase(req.opts);
+    }
     case 'clipboardClear': return scheduleClipboardClear(req.sec);
     case 'summary': return session.summary();
     case 'getSettings': return getSettings();

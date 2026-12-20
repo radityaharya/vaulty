@@ -2,10 +2,12 @@ import { ApiClient, ApiError, InvalidGrantError, TwoFactorRequiredError, TwoFact
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEmail, serverAuthHash, unlockUserKey, type KdfConfig } from '@vaulty/core/crypto';
 import { fromB64, toB64, fromUtf8 } from '@vaulty/core/b64';
-import { decryptCipher, type KeyRing } from '@vaulty/core/vault/codec';
+import { decryptCipher, encryptCipher, type KeyRing } from '@vaulty/core/vault/codec';
+import { encryptString } from '@vaulty/core/crypto';
+import { generateTotp } from '@vaulty/core/totp';
 import { decryptString } from '@vaulty/core/crypto';
-import type { ListData } from '@/lib/messages';
-import type { CipherView, VaultView, WireSync } from '@vaulty/core/vault/types';
+import type { CipherInput, ListData, TotpInfo } from '@/lib/messages';
+import type { CipherView, VaultView, WireCipher, WireSync } from '@vaulty/core/vault/types';
 import {
   getLocal, getSession, getSettings, removeLocal, removeSession, setLocal, setSession, type Account,
 } from '@/lib/storage';
@@ -309,6 +311,167 @@ class SessionManager {
 
   async getCipher(id: string): Promise<CipherView | undefined> {
     return (await this.getVault()).ciphers.find((c) => c.id === id);
+  }
+
+
+  // ---------- writes ----------
+  /** Apply a change to the encrypted cache and tell every open surface to reload. */
+  private async commit(mutate: (w: WireSync) => void) {
+    const wire = await getLocal('sync');
+    if (!wire) throw new Error('No synced vault');
+    mutate(wire);
+    await setLocal('sync', wire);
+    this.view = null;
+    await setSession({ vaultVersion: ((await getSession('vaultVersion')) ?? 0) + 1 });
+  }
+
+  private async userId(wire: WireSync): Promise<string> {
+    return (await getLocal('account'))?.userId ?? wire.profile.id;
+  }
+
+  async saveCipher(input: CipherInput): Promise<string> {
+    await this.restore();
+    await loadSdk();
+    const wire = await getLocal('sync');
+    if (!wire) throw new Error('No synced vault');
+    const ring = await this.keyRing(wire);
+    const existingWire = input.id ? wire.ciphers.find((c) => c.id === input.id) : undefined;
+    if (input.id && !existingWire) throw new Error('Item not found');
+    const prev = existingWire ? decryptCipher(existingWire, ring) : undefined;
+    if (prev?.decryptError) throw new Error('This item could not be decrypted, so it cannot be edited');
+    const now = new Date().toISOString();
+
+    const history = [...(prev?.passwordHistory ?? [])];
+    if (prev?.login && input.login && prev.login.password && prev.login.password !== input.login.password) {
+      history.unshift({ password: prev.login.password, lastUsedDate: now });
+    }
+    const view: CipherView = {
+      id: input.id ?? '',
+      organizationId: prev ? prev.organizationId : input.organizationId,
+      folderId: input.folderId,
+      collectionIds: prev ? prev.collectionIds : input.collectionIds,
+      type: prev ? prev.type : input.type,
+      name: input.name,
+      notes: input.notes,
+      favorite: input.favorite,
+      reprompt: input.reprompt,
+      edit: true,
+      viewPassword: true,
+      revisionDate: prev?.revisionDate ?? now,
+      creationDate: prev?.creationDate ?? now,
+      deletedDate: prev?.deletedDate ?? null,
+      fields: input.fields.map((f) => ({ ...f })),
+      passwordHistory: history.slice(0, 5),
+      ...(input.login && {
+        login: {
+          ...input.login,
+          uris: input.login.uris.filter((u) => u.uri.trim()),
+          passwordRevisionDate: prev?.login && prev.login.password === input.login.password ? prev.login.passwordRevisionDate : now,
+          autofillOnPageLoad: prev?.login?.autofillOnPageLoad ?? null,
+          fido2Credentials: prev?.login?.fido2Credentials ?? [],
+        },
+      }),
+      ...(input.card && { card: input.card }),
+      ...(input.identity && { identity: input.identity }),
+      ...(prev?.sshKey && { sshKey: prev.sshKey }),
+    };
+    const body = encryptCipher(view, ring, existingWire, await this.userId(wire));
+    let saved: WireCipher;
+    if (existingWire) {
+      saved = await this.request<WireCipher>('PUT', `/ciphers/${existingWire.id}`, { ...body, lastKnownRevisionDate: existingWire.revisionDate });
+    } else {
+      (body as { id: string | null }).id = null;
+      saved = view.organizationId
+        ? await this.request<WireCipher>('POST', '/ciphers/create', { cipher: body, collectionIds: view.collectionIds })
+        : await this.request<WireCipher>('POST', '/ciphers', body);
+    }
+    await this.commit((w) => {
+      const i = w.ciphers.findIndex((c) => c.id === saved.id);
+      if (i >= 0) w.ciphers[i] = saved; else w.ciphers.push(saved);
+    });
+    return saved.id;
+  }
+
+  private async existing(id: string): Promise<{ wire: WireSync; cipher: WireCipher }> {
+    const wire = await getLocal('sync');
+    const cipher = wire?.ciphers.find((c) => c.id === id);
+    if (!wire || !cipher) throw new Error('Item not found');
+    return { wire, cipher };
+  }
+
+  async deleteCipher(id: string, permanent: boolean) {
+    await this.restore();
+    await this.existing(id);
+    if (permanent) {
+      await this.request('DELETE', `/ciphers/${id}`);
+      await this.commit((w) => { w.ciphers = w.ciphers.filter((c) => c.id !== id); });
+    } else {
+      await this.request('PUT', `/ciphers/${id}/delete`);
+      await this.commit((w) => {
+        const c = w.ciphers.find((x) => x.id === id);
+        if (c) c.deletedDate = new Date().toISOString();
+      });
+    }
+  }
+
+  async restoreCipher(id: string) {
+    await this.restore();
+    await this.existing(id);
+    const saved = await this.request<WireCipher>('PUT', `/ciphers/${id}/restore`);
+    await this.commit((w) => {
+      const i = w.ciphers.findIndex((c) => c.id === id);
+      if (i >= 0) w.ciphers[i] = saved;
+    });
+  }
+
+  /** Favorite only flips a plain flag, so the encrypted item is sent back untouched. */
+  async setFavorite(id: string, favorite: boolean) {
+    await this.restore();
+    const { wire, cipher } = await this.existing(id);
+    const saved = await this.request<WireCipher>('PUT', `/ciphers/${id}`, {
+      ...cipher, favorite, encryptedFor: await this.userId(wire), lastKnownRevisionDate: cipher.revisionDate,
+    });
+    await this.commit((w) => {
+      const i = w.ciphers.findIndex((c) => c.id === id);
+      if (i >= 0) w.ciphers[i] = saved;
+    });
+  }
+
+  async saveFolder(id: string | null, name: string): Promise<string> {
+    await this.restore();
+    await loadSdk();
+    if (!this.userKey) throw new Error('Vault is locked');
+    const enc = encryptString(name, this.userKey);
+    const saved = id
+      ? await this.request<{ id: string; name: string; revisionDate: string }>('PUT', `/folders/${id}`, { name: enc })
+      : await this.request<{ id: string; name: string; revisionDate: string }>('POST', '/folders', { name: enc });
+    await this.commit((w) => {
+      const i = w.folders.findIndex((f) => f.id === saved.id);
+      if (i >= 0) w.folders[i] = saved; else w.folders.push(saved);
+    });
+    return saved.id;
+  }
+
+  async deleteFolder(id: string) {
+    await this.restore();
+    await this.request('DELETE', `/folders/${id}`);
+    await this.commit((w) => {
+      w.folders = w.folders.filter((f) => f.id !== id);
+      for (const c of w.ciphers) if (c.folderId === id) c.folderId = null;
+    });
+  }
+
+  async totp(id: string): Promise<TotpInfo> {
+    await loadSdk();
+    const c = await this.getCipher(id);
+    const key = c?.login?.totp;
+    if (!key) throw new Error('No authenticator key on this item');
+    const now = Date.now();
+    const r = generateTotp(key, now);
+    return {
+      code: r.code, period: r.period, steam: key.trim().toLowerCase().startsWith('steam://'),
+      expiresAt: (Math.floor(now / 1000 / r.period) + 1) * r.period * 1000,
+    };
   }
 
   /** For tests/diagnostics only: never exposes secrets. */

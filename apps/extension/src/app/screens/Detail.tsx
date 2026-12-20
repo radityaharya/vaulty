@@ -1,8 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Star } from 'lucide-react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { ArrowLeft, MoreHorizontal, Pencil, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { send } from '@/lib/messages';
 import { Button } from '@vaulty/ui/primitives/button';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
 import { Badge } from '@vaulty/ui/primitives/badge';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@vaulty/ui/primitives/dropdown-menu';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@vaulty/ui/primitives/dialog';
+import { toast } from '../components/toast';
+import { TotpField } from '../components/TotpField';
 import { CipherType, type CipherView } from '@vaulty/core/vault/types';
 import { cipherQ, listQ } from '../lib/queries';
 import { typeLabel } from '../lib/format';
@@ -29,6 +36,7 @@ function Body({ c }: { c: CipherView }) {
         <Section>
           <Field label="Username" value={l.username} />
           <Field label="Password" value={l.password} secret mono />
+          {l.totp && <TotpField id={c.id} />}
           {l.uris.map((u, i) => <Field key={i} label={i === 0 ? 'Website' : `Website ${i + 1}`} value={u.uri} href={/^https?:\/\//.test(u.uri)} />)}
         </Section>
       )}
@@ -66,8 +74,66 @@ function Body({ c }: { c: CipherView }) {
           {c.fields.map((f, i) => <Field key={i} label={f.name || 'Field'} value={f.value} secret={f.type === 1} />)}
         </Section>
       )}
+      {c.passwordHistory.length > 0 && (
+        <Section title="Password history">
+          {c.passwordHistory.map((h, i) => (
+            <Field key={i} label={new Date(h.lastUsedDate).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} value={h.password} secret mono />
+          ))}
+        </Section>
+      )}
       {c.notes && <Section title="Notes"><Field label="" value={c.notes} multiline /></Section>}
       <p className="text-muted-foreground px-1 text-[11px]">Updated {new Date(c.revisionDate).toLocaleDateString(undefined, { dateStyle: 'medium' })}</p>
+    </div>
+  );
+}
+
+function Actions({ c }: { c: CipherView }) {
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const trashed = !!c.deletedDate;
+
+  async function run(fn: () => Promise<unknown>, msg: string, after?: () => void) {
+    setBusy(true);
+    try { await fn(); await qc.invalidateQueries(); toast(msg); after?.(); }
+    catch (e) { toast(e instanceof Error ? e.message : 'Something went wrong'); }
+    finally { setBusy(false); setConfirm(false); }
+  }
+  const toList = () => void nav({ to: '/', replace: true });
+
+  return (
+    <div className="flex items-center gap-0.5">
+      {!trashed && (
+        <Button variant="ghost" size="icon" aria-label={c.favorite ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={c.favorite} disabled={busy}
+          onClick={() => void run(() => send({ t: 'setFavorite', id: c.id, favorite: !c.favorite }), c.favorite ? 'Removed from favorites' : 'Added to favorites')}>
+          <Star className={c.favorite ? 'fill-warning text-warning' : ''} />
+        </Button>
+      )}
+      {trashed ? (
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => send({ t: 'restoreCipher', id: c.id }), 'Item restored')}><RotateCcw />Restore</Button>
+      ) : (
+        <Button variant="outline" size="sm" onClick={() => void nav({ to: '/edit/$id', params: { id: c.id } })}><Pencil />Edit</Button>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />}><MoreHorizontal /></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          {!trashed && <DropdownMenuItem onClick={() => void run(() => send({ t: 'deleteCipher', id: c.id, permanent: false }), 'Moved to trash', toList)}><Trash2 />Move to trash</DropdownMenuItem>}
+          {trashed && <DropdownMenuItem variant="destructive" onClick={() => setConfirm(true)}><Trash2 />Delete permanently</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={confirm} onOpenChange={setConfirm}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete permanently?</DialogTitle>
+            <DialogDescription>“{c.name}” will be removed for good. This can’t be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={() => void run(() => send({ t: 'deleteCipher', id: c.id, permanent: true }), 'Item deleted', toList)}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -85,10 +151,11 @@ export function DetailPane({ id, onBack }: { id: string; onBack?: () => void }) 
             <ItemIcon type={q.data.type} name={q.data.name} size={44} />
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-base leading-tight font-semibold tracking-tight">{q.data.name}</h2>
-              <div className="text-muted-foreground mt-0.5 text-xs">{typeLabel(q.data.type)}{folder && <> · {folder}</>}</div>
+              <div className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs">
+                {typeLabel(q.data.type)}{folder && <> · {folder}</>}{q.data.deletedDate && <Badge variant="destructive">In trash</Badge>}
+              </div>
             </div>
-            {q.data.favorite && <Star size={14} className="fill-warning text-warning" aria-label="Favorite" />}
-            {q.data.deletedDate && <Badge variant="destructive">In trash</Badge>}
+            <Actions c={q.data} />
           </>
         ) : <><Skeleton className="size-11 rounded-lg" /><div className="space-y-2"><Skeleton className="h-4 w-36" /><Skeleton className="h-3 w-20" /></div></>}
       </header>

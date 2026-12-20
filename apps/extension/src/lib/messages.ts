@@ -1,6 +1,8 @@
 import type { TwoFactorInput } from '@vaulty/core/api/client';
 import type { Settings } from './storage';
 import type { VaultView } from '@vaulty/core/vault/types';
+import { CARD_KEYS, IDENTITY_KEYS, type IdentityKey } from '@vaulty/core/vault/types';
+import type { PassphraseOptions, PasswordOptions } from '@vaulty/core/generator';
 
 export type Status = 'loggedOut' | 'locked' | 'unlocked';
 
@@ -20,7 +22,35 @@ export type Req =
   | { t: 'getSettings' }
   | { t: 'setSettings'; patch: Partial<Settings> }
   | { t: 'summary' }
-  | { t: 'clipboardClear'; sec: number };
+  | { t: 'clipboardClear'; sec: number }
+  | { t: 'saveCipher'; cipher: CipherInput }
+  | { t: 'deleteCipher'; id: string; permanent: boolean }
+  | { t: 'restoreCipher'; id: string }
+  | { t: 'setFavorite'; id: string; favorite: boolean }
+  | { t: 'saveFolder'; id: string | null; name: string }
+  | { t: 'deleteFolder'; id: string }
+  | { t: 'totp'; id: string }
+  | { t: 'generate'; kind: 'password'; opts: PasswordOptions }
+  | { t: 'generate'; kind: 'passphrase'; opts: PassphraseOptions };
+
+/** What the editor may send. Server-managed fields (dates, keys, history, passkeys) are never accepted. */
+export interface CipherInput {
+  id: string | null;
+  type: number;
+  name: string;
+  notes: string;
+  folderId: string | null;
+  organizationId: string | null;
+  collectionIds: string[];
+  favorite: boolean;
+  reprompt: number;
+  login?: { username: string; password: string; totp: string; uris: { uri: string; match: number | null }[] };
+  card?: Record<(typeof CARD_KEYS)[number], string>;
+  identity?: Record<IdentityKey, string>;
+  fields: { name: string; value: string; type: number }[];
+}
+
+export interface TotpInfo { code: string; period: number; expiresAt: number; steam: boolean }
 
 export type Res<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -52,6 +82,80 @@ export interface AccountInfo { email: string; serverUrl: string }
 export interface StatusInfo { status: Status; account: AccountInfo | null }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const str = (v: unknown, max = 10000): string | null => (isStr(v) && v.length <= max ? v : null);
+const optId = (v: unknown): string | null | undefined => (v === null ? null : isStr(v) && v.length <= 64 ? v : undefined);
+const num = (v: unknown, min: number, max: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null);
+
+function parseCipherInput(raw: unknown): CipherInput | null {
+  if (!isObj(raw)) return null;
+  const type = num(raw.type, 1, 5);
+  const name = str(raw.name, 1000);
+  const notes = str(raw.notes ?? '', 10000);
+  const folderId = optId(raw.folderId ?? null);
+  const organizationId = optId(raw.organizationId ?? null);
+  const id = optId(raw.id ?? null);
+  const reprompt = num(raw.reprompt ?? 0, 0, 1);
+  if (type === null || name === null || notes === null || folderId === undefined || organizationId === undefined || id === undefined || reprompt === null) return null;
+  if (!Array.isArray(raw.collectionIds) || !raw.collectionIds.every((c) => isStr(c) && c.length <= 64)) return null;
+  if (!Array.isArray(raw.fields) || raw.fields.length > 100) return null;
+  const fields: CipherInput['fields'] = [];
+  for (const f of raw.fields) {
+    if (!isObj(f)) return null;
+    const n = str(f.name, 1000), v = str(f.value, 5000), t = num(f.type, 0, 2);
+    if (n === null || v === null || t === null) return null;
+    fields.push({ name: n, value: v, type: t });
+  }
+  const out: CipherInput = {
+    id, type, name, notes, folderId, organizationId, collectionIds: raw.collectionIds as string[],
+    favorite: raw.favorite === true, reprompt, fields,
+  };
+  if (type === 1) {
+    if (!isObj(raw.login)) return null;
+    const l = raw.login;
+    const username = str(l.username, 1000), password = str(l.password, 1000), totp = str(l.totp, 2000);
+    if (username === null || password === null || totp === null || !Array.isArray(l.uris) || l.uris.length > 50) return null;
+    const uris: { uri: string; match: number | null }[] = [];
+    for (const u of l.uris) {
+      if (!isObj(u)) return null;
+      const uri = str(u.uri, 10000);
+      const match = u.match === null || u.match === undefined ? null : num(u.match, 0, 5);
+      if (uri === null || (u.match != null && match === null)) return null;
+      uris.push({ uri, match });
+    }
+    out.login = { username, password, totp, uris };
+  } else if (type === 3) {
+    if (!isObj(raw.card)) return null;
+    const card: Record<string, string> = {};
+    for (const k of CARD_KEYS) { const v = str(raw.card[k] ?? '', 1000); if (v === null) return null; card[k] = v; }
+    out.card = card as CipherInput['card'];
+  } else if (type === 4) {
+    if (!isObj(raw.identity)) return null;
+    const identity: Record<string, string> = {};
+    for (const k of IDENTITY_KEYS) { const v = str(raw.identity[k] ?? '', 1000); if (v === null) return null; identity[k] = v; }
+    out.identity = identity as CipherInput['identity'];
+  }
+  return out;
+}
+
+function parseGenerate(m: Record<string, unknown>): Req | null {
+  const o = m.opts;
+  if (!isObj(o)) return null;
+  if (m.kind === 'password') {
+    const length = num(o.length, 5, 128), minNumber = num(o.minNumber, 0, 9), minSpecial = num(o.minSpecial, 0, 9);
+    if (length === null || minNumber === null || minSpecial === null) return null;
+    return { t: 'generate', kind: 'password', opts: {
+      length, minNumber, minSpecial, lowercase: o.lowercase === true, uppercase: o.uppercase === true,
+      numbers: o.numbers === true, special: o.special === true, avoidAmbiguous: o.avoidAmbiguous === true,
+    } };
+  }
+  if (m.kind === 'passphrase') {
+    const numWords = num(o.numWords, 3, 20), sep = str(o.wordSeparator, 1);
+    if (numWords === null || sep === null) return null;
+    return { t: 'generate', kind: 'passphrase', opts: { numWords, wordSeparator: sep, capitalize: o.capitalize === true, includeNumber: o.includeNumber === true } };
+  }
+  return null;
+}
 
 /** Runtime validation: messages come from untrusted contexts. */
 export function parseReq(raw: unknown): Req | null {
@@ -73,6 +177,23 @@ export function parseReq(raw: unknown): Req | null {
     }
     case 'clipboardClear':
       return typeof m.sec === 'number' && m.sec > 0 && m.sec <= 600 ? { t: 'clipboardClear', sec: m.sec } : null;
+    case 'saveCipher': {
+      const cipher = parseCipherInput(m.cipher);
+      return cipher ? { t: 'saveCipher', cipher } : null;
+    }
+    case 'deleteCipher':
+      return isStr(m.id) && typeof m.permanent === 'boolean' ? { t: 'deleteCipher', id: m.id, permanent: m.permanent } : null;
+    case 'restoreCipher': case 'deleteFolder': case 'totp':
+      return isStr(m.id) ? ({ t: m.t, id: m.id } as Req) : null;
+    case 'setFavorite':
+      return isStr(m.id) && typeof m.favorite === 'boolean' ? { t: 'setFavorite', id: m.id, favorite: m.favorite } : null;
+    case 'saveFolder': {
+      const name = str(m.name, 1000);
+      const id = m.id === null ? null : isStr(m.id) ? m.id : undefined;
+      return name && name.trim() && id !== undefined ? { t: 'saveFolder', id, name: name.trim() } : null;
+    }
+    case 'generate':
+      return parseGenerate(m);
     case 'cipher':
       return isStr(m.id) ? { t: 'cipher', id: m.id } : null;
     case 'unlock':

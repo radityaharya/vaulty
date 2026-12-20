@@ -29,10 +29,12 @@ Done means every box below is checked, with evidence (test output or screenshots
 - [ ] Side panel setting (popup or side panel), live lock/unlock/sync state, shortcut and context-menu entry
 
 ### 3. Editing, generator, TOTP
-- [ ] Create, edit, delete, restore for ciphers and folders; favorites, trash, orgs and collections
-- [ ] Password history
-- [ ] Password and passphrase generator
-- [ ] TOTP with live countdown ring, Steam TOTP, checked against an independent generator
+- [x] Create, edit, trash, restore, permanent-delete for logins and notes; folder create/rename/delete; favorites. Verified against a real server by `scripts/e2e-m3.ts` (43 checks, each write re-read after a fresh sync). Card/identity editors exist but are not e2e-tested.
+- [ ] Orgs and collections: list/scope UI only. Org create/share/collection assignment is untested (no org on the test server)
+- [x] Password history (old password recorded on edit, shown in detail; e2e-m3)
+- [x] Password and passphrase generator via SDK `GeneratorClient`; `scripts/test-core.ts` (13 checks) plus UI checks in e2e-m3
+- [x] TOTP with live countdown ring; code matches an independent node:crypto RFC 6238 generator (600 samples in test-core, live UI and rollover in e2e-m3)
+- [ ] Steam TOTP: renders, and the code format is checked, but there is no independent Steam implementation yet
 
 ### 4. Page integration
 - [ ] Content scripts via WXT shadow-DOM UI: inline autofill menu, in-page TOTP popup, save/update prompt, context menu, keyboard shortcut

@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useHotkey } from '@tanstack/react-hotkeys';
-import { Check, ChevronDown, Inbox, Lock, MoreHorizontal, PanelRight, RefreshCw, Search, SearchX, Star } from 'lucide-react';
+import { ChevronDown, FileText, FolderPlus, CreditCard, IdCard, Inbox, KeyRound, Lock, MoreHorizontal, PanelRight, Pencil, Plus, RefreshCw, Search, SearchX, Star, Trash2 } from 'lucide-react';
 import { send } from '@/lib/messages';
 import type { Settings } from '@/lib/storage';
 import { Button } from '@vaulty/ui/primitives/button';
@@ -16,12 +16,15 @@ import {
 } from '@vaulty/ui/primitives/dropdown-menu';
 import { cn } from '@vaulty/ui/lib/utils';
 import { listQ, settingsQ } from '../lib/queries';
+import { setScope, useScope } from '../lib/ui-store';
 import { TYPE_SCOPES, applyScope, makeSearch, scopeLabel, type Scope } from '../lib/search';
 import { typeLabel } from '../lib/format';
 import { ItemIcon } from '../components/ItemIcon';
 import { toast } from '../components/toast';
 import { useWidth } from '../components/useWidth';
 import { DetailPane } from './Detail';
+import { Editor } from './Editor';
+import { DELETE_MARK, FolderDialog } from '../components/FolderDialog';
 
 const ROW = 48;
 const WIDE = 560;
@@ -66,7 +69,23 @@ function ScopeMenu({ scope, setScope }: { scope: Scope; setScope: (s: Scope) => 
   );
 }
 
-function MainMenu({ onSync, syncing }: { onSync: () => void; syncing: boolean }) {
+function NewMenu() {
+  const nav = useNavigate();
+  const go = (type: number) => void nav({ to: '/new/$type', params: { type: String(type) } });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button size="sm" className="h-8 gap-1 px-2.5" aria-label="New item" />}><Plus />New</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuItem onClick={() => go(1)}><KeyRound />Login</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => go(2)}><FileText />Secure note</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => go(3)}><CreditCard />Card</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => go(4)}><IdCard />Identity</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function MainMenu({ onSync, syncing, onNewFolder }: { onSync: () => void; syncing: boolean; onNewFolder: () => void }) {
   const qc = useQueryClient();
   const { data: s } = useQuery(settingsQ);
   const patch = async (p: Partial<Settings>) => { await send({ t: 'setSettings', patch: p }); await qc.invalidateQueries({ queryKey: ['settings'] }); };
@@ -80,6 +99,7 @@ function MainMenu({ onSync, syncing }: { onSync: () => void; syncing: boolean })
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Menu" title="Menu" />}><MoreHorizontal /></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuItem onClick={onSync}><RefreshCw className={cn(syncing && 'animate-spin')} />Sync now</DropdownMenuItem>
+        <DropdownMenuItem onClick={onNewFolder}><FolderPlus />New folder…</DropdownMenuItem>
         <DropdownMenuItem onClick={() => void sidePanel()}><PanelRight />Open in side panel</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
@@ -105,7 +125,7 @@ function MainMenu({ onSync, syncing }: { onSync: () => void; syncing: boolean })
   );
 }
 
-export function Vault({ id }: { id?: string }) {
+export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'view' | 'edit' | 'new'; newType?: number }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const root = useRef<HTMLDivElement>(null);
@@ -113,9 +133,11 @@ export function Vault({ id }: { id?: string }) {
   const { data, isPending, isError, error } = useQuery(listQ);
   const [raw, setRaw] = useState('');
   const [query] = useDebouncedValue(raw, { wait: 90 });
-  const [scope, setScope] = useState<Scope>('all');
+  const scope = useScope();
   const [syncing, setSyncing] = useState(false);
   const [narrowActive, setNarrowActive] = useState(0);
+  const [folderDlg, setFolderDlg] = useState<null | { id: string | null; name: string }>(null);
+  const editing = mode !== 'view';
   const input = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -124,8 +146,8 @@ export function Vault({ id }: { id?: string }) {
   const rows = useMemo(() => search(query), [search, query]);
 
   // Wide: the open item is the selection (falls back to the first row). Narrow: a local highlight.
-  const detailId = wide ? (rows.some((r) => r.id === id) ? id : rows[0]?.id) : id;
-  const active = wide ? Math.max(0, rows.findIndex((r) => r.id === detailId)) : Math.min(narrowActive, Math.max(0, rows.length - 1));
+  const detailId = wide ? (editing ? id : rows.some((r) => r.id === id) ? id : rows[0]?.id) : id;
+  const active = wide ? Math.max(0, rows.findIndex((r) => r.id === (id ?? detailId))) : Math.min(narrowActive, Math.max(0, rows.length - 1));
 
   const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 8 });
   useEffect(() => { if (rows.length) virt.scrollToIndex(active); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -155,8 +177,8 @@ export function Vault({ id }: { id?: string }) {
     finally { setSyncing(false); }
   }
 
-  const showList = wide || !id;
-  const showDetail = wide || !!id;
+  const showList = wide || (!id && !editing);
+  const showDetail = wide || !!id || editing;
 
   return (
     <div ref={root} className="flex h-full flex-col" onKeyDown={onKey}>
@@ -168,7 +190,8 @@ export function Vault({ id }: { id?: string }) {
           {!raw && <kbd className="text-muted-foreground pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 font-mono text-[10px]">/</kbd>}
         </div>
         <div className="flex-1" />
-        <MainMenu onSync={sync} syncing={syncing} />
+        {data && <NewMenu />}
+        <MainMenu onSync={sync} syncing={syncing} onNewFolder={() => setFolderDlg({ id: null, name: '' })} />
       </header>
 
       <div className="flex min-h-0 flex-1">
@@ -176,7 +199,15 @@ export function Vault({ id }: { id?: string }) {
           <section aria-label="Items" className={cn('border-border flex min-h-0 flex-col', wide ? 'w-[260px] shrink-0 border-r' : 'flex-1')}>
             <div className="flex h-9 shrink-0 items-center justify-between px-3">
               {data ? <ScopeMenu scope={scope} setScope={setScope} /> : <Skeleton className="h-4 w-20" />}
-              <span className="text-muted-foreground text-[11px] tabular-nums">{data ? rows.length : ''}</span>
+              <span className="flex items-center gap-1">
+                {scope.startsWith('folder:') && (
+                  <>
+                    <Button variant="ghost" size="icon-xs" aria-label="Rename folder" onClick={() => setFolderDlg({ id: scope.slice(7), name: scopeLabel(scope, data?.folders ?? []) })}><Pencil /></Button>
+                    <Button variant="ghost" size="icon-xs" aria-label="Delete folder" onClick={() => setFolderDlg({ id: scope.slice(7), name: DELETE_MARK })}><Trash2 /></Button>
+                  </>
+                )}
+                <span className="text-muted-foreground text-[11px] tabular-nums">{data ? rows.length : ''}</span>
+              </span>
             </div>
             <div ref={scroller} id="vault-list" role="listbox" aria-label="Vault items" className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
               {isPending && Array.from({ length: 8 }, (_, i) => (
@@ -220,12 +251,17 @@ export function Vault({ id }: { id?: string }) {
         )}
         {showDetail && (
           <section aria-label="Item details" className="min-h-0 min-w-0 flex-1">
-            {detailId
+            {mode === 'new'
+              ? <Editor type={newType} />
+              : mode === 'edit' && id
+              ? <Editor id={id} />
+              : detailId
               ? <DetailPane key={detailId} id={detailId} onBack={wide ? undefined : () => void nav({ to: '/' })} />
               : <div className="text-muted-foreground grid h-full place-items-center text-[13px]">{data ? 'Select an item' : ''}</div>}
           </section>
         )}
       </div>
+      <FolderDialog state={folderDlg} onClose={() => setFolderDlg(null)} onDeleted={() => setScope('all')} />
     </div>
   );
 }

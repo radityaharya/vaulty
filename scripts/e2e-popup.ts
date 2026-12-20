@@ -98,9 +98,9 @@ await sleep(500);
 const beh2 = await (await sw.worker())!.evaluate(async () => ({ b: await chrome.sidePanel.getPanelBehavior(), p: await chrome.action.getPopup({}) }));
 ok(beh2.b.openPanelOnActionClick === false && /popup\.html$/.test(beh2.p), 'surface=popup restores popup', beh2);
 
-// layout shift: skeleton rows and real rows share a 56px row height
+// layout shift: skeleton rows and real rows share a 52px row height
 const rowH = await page.evaluate(() => (document.querySelector('[role=option]') as HTMLElement | null)?.getBoundingClientRect().height);
-ok(rowH === 56, 'row height 56px (matches skeleton)', rowH);
+ok(rowH === 52, 'row height 52px (matches skeleton)', rowH);
 
 console.log(`errors: ${JSON.stringify(errors)}`);
 ok(errors.length === 0, 'no console errors');

@@ -34,7 +34,7 @@ import { useTotp } from '../components/use-totp';
 import { DetailPane, fillOnSite } from './Detail';
 import { Editor } from './Editor';
 
-const ROW = 56;
+const ROW = 52;
 
 function ScopeMenu({ onNewFolder, onSync }: { onNewFolder: () => void; onSync: () => void }) {
   const scope = useScope();
@@ -230,8 +230,8 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
 
   return (
     <Shell section="vault">
-      <div className="flex min-h-0 flex-1" onKeyDown={onKey}>
-        <section aria-label="Items" className={cn('flex min-h-0 flex-col', wide ? 'w-[292px] shrink-0 border-r border-border' : 'flex-1')}>
+      <div className="flex min-h-0 min-w-0 flex-1" onKeyDown={onKey}>
+        <section aria-label="Items" className={cn('flex min-h-0 flex-col', wide ? 'w-[292px] shrink-0 border-r border-border' : 'min-w-0 flex-1')}>
           <header className="flex shrink-0 items-center gap-2 px-3.5 pb-2 pt-3">
             {!wide && <Brand />}
             <ScopeMenu onNewFolder={() => setFolderDlg({ id: null, name: '' })} onSync={() => void sync()} />

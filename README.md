@@ -1,8 +1,8 @@
-# Vaulty
+<p align="center"><img src="apps/extension/public/icon/128.png" width="96" height="96" alt="Vaulty"></p>
+
+<h1 align="center">Vaulty</h1>
 
 A Chrome extension (Manifest V3) for [Vaultwarden](https://github.com/dani-garcia/vaultwarden). It logs in, syncs, decrypts and autofills your vault, creates and uses passkeys, and has no remote code.
-
-![Vault](docs/screenshots/vault-light.png)
 
 ## Features
 

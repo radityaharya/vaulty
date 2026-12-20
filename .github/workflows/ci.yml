@@ -32,6 +32,7 @@ jobs:
         with:
           name: vaulty-chrome-mv3
           path: apps/extension/.output/*.zip
+          include-hidden-files: true
           if-no-files-found: error
 
   e2e:
@@ -51,11 +52,13 @@ jobs:
       - run: bun run build
       - name: Start Vaultwarden
         run: |
-          docker run -d --name vw-test -p 8080:80 \
+          mkdir -p "$RUNNER_TEMP/vw-data"
+          docker run -d --name vw-test -p 8080:80 -v "$RUNNER_TEMP/vw-data:/data" \
             -e DOMAIN=http://localhost:8080 -e SIGNUPS_ALLOWED=true \
             -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 \
             vaultwarden/server:latest
-          for i in $(seq 1 60); do curl -sf http://localhost:8080/alive && break; sleep 1; done
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/alive >/dev/null && exit 0; sleep 1; done
+          echo "Vaultwarden did not come up" >&2; docker logs vw-test; exit 1
       - name: Seed test account and vault
         working-directory: apps/extension
         run: |

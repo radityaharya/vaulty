@@ -96,3 +96,7 @@
 .close { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--muted-foreground); margin-left: auto; }
 .close:hover { background: var(--accent); color: var(--foreground); }
 .root :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+.menu::-webkit-scrollbar { width: 10px; background: transparent; }
+.menu::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--input) 55%, transparent); border: 3px solid transparent; background-clip: content-box; border-radius: 999px; }
+.menu::-webkit-scrollbar-thumb:hover { background-color: var(--input); background-clip: content-box; }

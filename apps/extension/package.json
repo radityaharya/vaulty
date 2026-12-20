@@ -12,6 +12,7 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
     "@tanstack/react-form": "^1.33.6",
     "@tanstack/react-hotkeys": "^1.0.1",
     "@tanstack/react-pacer": "^0.24.1",

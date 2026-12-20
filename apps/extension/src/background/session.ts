@@ -159,7 +159,7 @@ class SessionManager {
     this.accessToken = null;
     this.ring = null;
     this.view = null;
-    await removeSession('userKey', 'accessToken', 'accessExpiresAt');
+    await removeSession('userKey', 'accessToken', 'accessExpiresAt', 'pending');
     await chrome.alarms.clear(LOCK_ALARM);
     if (await getLocal('account')) await this.publish('locked');
   }
@@ -472,6 +472,26 @@ class SessionManager {
       code: r.code, period: r.period, steam: key.trim().toLowerCase().startsWith('steam://'),
       expiresAt: (Math.floor(now / 1000 / r.period) + 1) * r.period * 1000,
     };
+  }
+
+  /** Create a login for `url`, or change the password of an existing one. Used by the in-page save prompt. */
+  async upsertLogin(p: { id: string | null; url: string; username: string; password: string }): Promise<string> {
+    if (p.id) {
+      const c = await this.getCipher(p.id);
+      if (!c?.login) throw new Error('Item not found');
+      return this.saveCipher({
+        id: c.id, type: c.type, name: c.name, notes: c.notes, folderId: c.folderId, organizationId: c.organizationId,
+        collectionIds: c.collectionIds, favorite: c.favorite, reprompt: c.reprompt,
+        login: { username: c.login.username, password: p.password, totp: c.login.totp, uris: c.login.uris.map((u) => ({ uri: u.uri, match: u.match })) },
+        fields: c.fields.map((f) => ({ name: f.name, value: f.value, type: f.type })),
+      });
+    }
+    const u = new URL(p.url);
+    return this.saveCipher({
+      id: null, type: 1, name: u.hostname.replace(/^www\./, ''), notes: '', folderId: null, organizationId: null, collectionIds: [],
+      favorite: false, reprompt: 0, fields: [],
+      login: { username: p.username, password: p.password, totp: '', uris: [{ uri: u.origin, match: null }] },
+    });
   }
 
   /** For tests/diagnostics only: never exposes secrets. */

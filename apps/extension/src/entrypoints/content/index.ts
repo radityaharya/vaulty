@@ -1,0 +1,339 @@
+import './overlay.css';
+import { classify, companions, fillLogin, newPasswordFields, readSubmitted, setValue, type Kind } from './fields';
+import { h, icon } from './dom';
+import type { BgToContent, CMatch, CPending, CReq, CState } from '@/lib/content-protocol';
+import { parseBgToContent } from '@/lib/content-protocol';
+import type { TotpInfo } from '@/lib/messages';
+
+type R<T> = { ok: boolean; data?: T; error?: string };
+
+/** Content scripts only ever send CReq. The background validates it and uses the sender's real URL. */
+async function call<T>(req: CReq): Promise<T> {
+  const r = (await chrome.runtime.sendMessage(req)) as R<T> | undefined;
+  if (!r?.ok) throw new Error(r?.error ?? 'No response from Vaulty');
+  return r.data as T;
+}
+
+/** Geist has to be registered on the document: @font-face inside a shadow root is ignored by Chrome. */
+async function loadFont() {
+  try {
+    const url = chrome.runtime.getURL('fonts/geist.woff2');
+    const face = new FontFace('Vaulty Geist', `url(${url})`, { weight: '100 900', display: 'swap' });
+    document.fonts.add(await face.load());
+  } catch { /* strict page CSP: fall back to the system font stack */ }
+}
+
+/**
+ * The host element lives in the page's light DOM, so page CSS (`* { ... !important }`) can restyle it, and a
+ * `filter`/`transform` on <html> would tint it and become the containing block of our fixed-position UI.
+ * Inline !important beats page !important, and the popover top layer ignores ancestor filters/transforms.
+ */
+function hardenHost(host: HTMLElement) {
+  const fixed: Record<string, string> = {
+    all: 'initial', position: 'fixed', inset: '0', width: '0', height: '0', overflow: 'visible', display: 'block',
+    margin: '0', padding: '0', border: '0', background: 'transparent', opacity: '1', filter: 'none', transform: 'none',
+    'pointer-events': 'none', 'z-index': '2147483647',
+  };
+  for (const [k, v] of Object.entries(fixed)) host.style.setProperty(k, v, 'important');
+  try { host.popover = 'manual'; host.showPopover(); } catch { /* old page state: stay in normal flow */ }
+}
+
+export default defineContentScript({
+  matches: ['http://*/*', 'https://*/*'],
+  allFrames: true,
+  runAt: 'document_idle',
+  cssInjectionMode: 'ui',
+
+  async main(ctx) {
+    const ui = await createShadowRootUi(ctx, {
+      name: 'vaulty-overlay',
+      position: 'inline',
+      anchor: document.documentElement,
+      append: 'last',
+      mode: 'closed',
+      isolateEvents: true,
+      onMount: (container) => container,
+    });
+    ui.mount();
+    hardenHost(ui.shadowHost);
+    void loadFont();
+
+    const root = h('div', 'root');
+    ui.uiContainer.append(root);
+
+    const prefersDark = matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = (t: CState['theme']) => root.classList.toggle('dark', t === 'dark' || (t === 'system' && prefersDark.matches));
+    let theme: CState['theme'] = 'system';
+
+    // ---------------------------------------------------------------- inline menu
+    let anchor: HTMLInputElement | null = null;
+    let kind: Kind | null = null;
+    let trigger: HTMLButtonElement | null = null;
+    let menu: HTMLElement | null = null;
+    let rows: HTMLElement[] = [];
+    let selected = -1;
+    let raf = 0;
+
+    const closeMenu = () => { menu?.remove(); menu = null; rows = []; selected = -1; anchor?.removeAttribute('aria-expanded'); };
+    const removeTrigger = () => { trigger?.remove(); trigger = null; };
+    const hideAll = () => { closeMenu(); removeTrigger(); anchor = null; kind = null; };
+
+    function place() {
+      if (!anchor) return;
+      const r = anchor.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) { hideAll(); return; }
+      if (trigger) {
+        trigger.style.left = `${Math.round(Math.max(0, r.right - 28))}px`;
+        trigger.style.top = `${Math.round(r.top + (r.height - 22) / 2)}px`;
+      }
+      if (menu) {
+        const below = innerHeight - r.bottom;
+        const up = below < Math.min(menu.offsetHeight, 340) + 8 && r.top > below;
+        menu.classList.toggle('up', up);
+        const w = 288;
+        menu.style.left = `${Math.round(Math.min(Math.max(8, r.left), Math.max(8, innerWidth - w - 8)))}px`;
+        if (up) { menu.style.top = ''; menu.style.bottom = `${Math.round(innerHeight - r.top + 4)}px`; }
+        else { menu.style.bottom = ''; menu.style.top = `${Math.round(r.bottom + 4)}px`; }
+      }
+    }
+    const schedulePlace = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); };
+    addEventListener('scroll', schedulePlace, true);
+    addEventListener('resize', schedulePlace);
+
+    function select(i: number) {
+      selected = rows.length ? (i + rows.length) % rows.length : -1;
+      rows.forEach((r, n) => r.setAttribute('aria-selected', String(n === selected)));
+      rows[selected]?.scrollIntoView({ block: 'nearest' });
+    }
+
+    const row = (avatar: Node, title: string, sub: string, onPick: () => void, badge?: string) => {
+      const b = h('button', 'row', undefined, { type: 'button', role: 'option', 'aria-selected': 'false' });
+      const av = h('span', avatar instanceof SVGElement ? 'avatar icon' : 'avatar');
+      av.append(avatar);
+      const text = h('span', 'text');
+      text.append(h('span', 'name', title), h('span', 'sub', sub));
+      b.append(av, text);
+      if (badge) b.append(h('span', 'badge', badge));
+      b.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the page's field
+      b.addEventListener('click', onPick);
+      b.addEventListener('mousemove', () => select(rows.indexOf(b)));
+      rows.push(b);
+      return b;
+    };
+
+    async function openMenu() {
+      if (!anchor || !kind) return;
+      const a = anchor, k = kind;
+      let state: CState;
+      try { state = await call<CState>({ c: 'state' }); } catch { return; }
+      if (a !== anchor) return;
+      theme = state.theme; applyTheme(theme);
+      if (!state.autofillMenu || state.status === 'loggedOut') return;
+
+      closeMenu();
+      rows = [];
+      const m = h('div', 'menu', undefined, { role: 'listbox', 'aria-label': 'Vaulty' });
+      menu = m;
+      a.setAttribute('aria-expanded', 'true');
+
+      if (state.status === 'locked') {
+        m.append(row(icon('lock'), 'Vaulty is locked', 'Unlock to fill this page', () => { void call({ c: 'openVault' }).catch(() => {}); closeMenu(); }));
+      } else {
+        let matches: CMatch[] = [];
+        try { matches = await call<CMatch[]>({ c: 'matches', kind: k === 'otp' ? 'otp' : 'login' }); } catch { /* shown as empty */ }
+        if (a !== anchor || menu !== m) return;
+        if (matches.length) m.append(h('div', 'head', k === 'otp' ? 'One-time codes' : 'Logins for this site'));
+        for (const x of matches) {
+          const sub = k === 'otp' ? 'Fill one-time code' : x.username || 'No username';
+          m.append(row(document.createTextNode(x.name.slice(0, 1).toUpperCase() || '?'), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : undefined));
+        }
+        if (!matches.length) {
+          const e = h('div', 'empty');
+          e.append(h('div', 'name', k === 'otp' ? 'No authenticator codes' : 'No saved logins'), h('div', 'sub', 'Nothing in your vault matches this site.'));
+          m.append(e);
+        }
+        if (k === 'password') {
+          if (matches.length) m.append(h('div', 'sep'));
+          m.append(row(icon('wand-sparkles'), 'Generate password', 'Fill a strong, unique password', () => void generate()));
+        }
+      }
+      root.append(m);
+      m.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+      place();
+    }
+
+    function toast(msg: string) {
+      if (!menu) return;
+      menu.querySelector('.toast')?.remove();
+      menu.append(h('div', 'toast', msg, { role: 'alert' }));
+    }
+
+    async function pick(x: CMatch) {
+      const a = anchor;
+      if (!a) return;
+      try {
+        if (kind === 'otp') {
+          const t = await call<TotpInfo>({ c: 'totp', id: x.id });
+          setValue(a, t.code);
+          a.focus({ preventScroll: true });
+        } else {
+          const c = await call<{ username: string; password: string }>({ c: 'fill', id: x.id });
+          fillLogin(a, c);
+        }
+        closeMenu();
+      } catch (e) { toast(e instanceof Error ? e.message : 'Could not fill'); }
+    }
+
+    async function generate() {
+      const a = anchor;
+      if (!a) return;
+      try {
+        const pw = await call<string>({ c: 'generate' });
+        for (const f of newPasswordFields(a)) setValue(f, pw);
+        a.focus({ preventScroll: true });
+        closeMenu();
+      } catch (e) { toast(e instanceof Error ? e.message : 'Could not generate'); }
+    }
+
+    async function attach(el: HTMLInputElement, k: Kind, autoOpen: boolean) {
+      anchor = el; kind = k;
+      removeTrigger();
+      let status: CState['status'];
+      try {
+        const s = await call<CState>({ c: 'state' });
+        if (!s.autofillMenu || s.status === 'loggedOut') return;
+        status = s.status; theme = s.theme; applyTheme(theme);
+      } catch { return; }
+      if (anchor !== el) return;
+      trigger = h('button', status === 'locked' ? 'trigger locked' : 'trigger', undefined, { type: 'button', 'aria-label': 'Open Vaulty autofill menu', tabindex: '-1' });
+      trigger.append(icon('key-round'));
+      trigger.addEventListener('mousedown', (e) => e.preventDefault());
+      trigger.addEventListener('click', () => (menu ? closeMenu() : void openMenu()));
+      root.append(trigger);
+      place();
+      if (autoOpen) void openMenu();
+    }
+
+    document.addEventListener('focusin', (e) => {
+      const el = e.composedPath()[0];
+      const k = classify(el as Element);
+      if (!k || !(el instanceof HTMLInputElement)) { if (!ui.shadowHost.contains(el as Node)) hideAll(); return; }
+      if (el === anchor) return;
+      hideAll();
+      void attach(el, k, true);
+    }, true);
+
+    document.addEventListener('keydown', (e) => {
+      if (!menu || e.target !== anchor) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); select(selected + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); select(selected - 1); }
+      else if (e.key === 'Enter' && selected >= 0) { e.preventDefault(); e.stopPropagation(); rows[selected]?.click(); }
+      else if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); }
+      else if (e.key === 'Tab') closeMenu();
+    }, true);
+
+    // Anything outside the shadow host closes the menu. composedPath() sees through the shadow boundary.
+    document.addEventListener('pointerdown', (e) => {
+      const path = e.composedPath();
+      if (path.includes(ui.shadowHost)) return;
+      if (menu && path[0] !== anchor) closeMenu();
+    }, true);
+
+    document.addEventListener('input', (e) => {
+      if (menu && anchor && e.target === anchor && anchor.value.length > 0 && kind !== 'otp') closeMenu();
+    }, true);
+
+    // Re-open via keyboard when the field is already focused (Ctrl+Shift+L, context menu).
+    function openForActive() {
+      const el = document.activeElement;
+      const k = classify(el);
+      if (el instanceof HTMLInputElement && k) { anchor = el; kind = k; void attach(el, k, true); }
+    }
+
+    chrome.runtime.onMessage.addListener((raw, sender) => {
+      if (sender.id !== chrome.runtime.id) return;
+      const m: BgToContent | null = parseBgToContent(raw);
+      if (!m) return;
+      if (m.v === 'open-menu') openForActive();
+      if (m.v === 'fill-generated') {
+        const el = document.activeElement;
+        if (el instanceof HTMLInputElement && el.type === 'password') { anchor = el; kind = 'password'; void generate(); }
+      }
+    });
+
+    // ---------------------------------------------------------------- save / update prompt
+    let sentFor = '';
+    function capture(scope: ParentNode) {
+      const s = readSubmitted(scope);
+      if (!s) return;
+      const sig = `${s.username}\u0000${s.password}`;
+      if (sig === sentFor) return;
+      sentFor = sig;
+      void call({ c: 'captured', username: s.username, password: s.password })
+        .then(() => (window === top ? setTimeout(showPending, 900) : undefined)).catch(() => {});
+    }
+    document.addEventListener('submit', (e) => capture((e.target as HTMLFormElement) ?? document), true);
+    document.addEventListener('click', (e) => {
+      const b = (e.target as Element | null)?.closest?.('button, input[type=submit], [role=button]');
+      if (!b || ui.shadowHost.contains(b)) return;
+      const form = (b as HTMLButtonElement).form ?? b.closest('form');
+      if (form || document.querySelector('input[type=password]')) capture(form ?? document);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type === 'password') capture(e.target.form ?? document);
+    }, true);
+
+    let prompt: HTMLElement | null = null;
+    async function showPending() {
+      if (window !== top || prompt) return;
+      let p: CPending | null = null;
+      try { p = await call<CPending | null>({ c: 'pending' }); } catch { return; }
+      if (!p) return;
+      const state = await call<CState>({ c: 'state' }).catch(() => null);
+      if (state) { theme = state.theme; applyTheme(theme); }
+      const el = h('div', 'prompt', undefined, { role: 'dialog', 'aria-label': 'Save login' });
+      prompt = el;
+      const top_ = h('div', 'top');
+      const av = h('span', 'avatar icon'); av.append(icon('key-round'));
+      const title = h('div', 'text');
+      title.append(
+        h('span', 'title', p.mode === 'update' ? 'Update saved password?' : 'Save this login?'),
+        h('span', 'sub', p.mode === 'update' ? `${p.existingName ?? p.host} · ${p.username || 'no username'}` : `${p.host} · ${p.username || 'no username'}`),
+      );
+      const close = h('button', 'close', undefined, { type: 'button', 'aria-label': 'Dismiss' });
+      close.append(icon('x'));
+      top_.append(av, title, close);
+      const actions = h('div', 'actions');
+      const no = h('button', 'btn', 'Not now', { type: 'button' });
+      const yes = h('button', 'btn primary', p.mode === 'update' ? 'Update' : 'Save', { type: 'button' });
+      actions.append(no, yes);
+      const err = h('div', 'toast', undefined, { role: 'alert' }); err.hidden = true;
+      el.append(top_, actions, err);
+      const dismiss = () => { void call({ c: 'dismissPending' }).catch(() => {}); el.remove(); prompt = null; };
+      close.addEventListener('click', dismiss);
+      no.addEventListener('click', dismiss);
+      yes.addEventListener('click', async () => {
+        yes.disabled = true;
+        try { await call({ c: 'savePending' }); el.remove(); prompt = null; }
+        catch (e) { err.hidden = false; err.textContent = e instanceof Error ? e.message : 'Could not save'; yes.disabled = false; }
+      });
+      el.addEventListener('keydown', (e) => { if (e.key === 'Escape') dismiss(); });
+      root.append(el);
+      yes.focus({ preventScroll: true });
+    }
+    if (window === top) void showPending();
+
+    // The state that matters can change while a page is open (lock, setting changes).
+    chrome.storage.onChanged.addListener((c, area) => {
+      if (area === 'local' && c.settings) void call<CState>({ c: 'state' }).then((s) => { theme = s.theme; applyTheme(theme); if (!s.autofillMenu) hideAll(); }).catch(() => {});
+      if (area === 'session' && c.status) hideAll();
+    });
+    prefersDark.addEventListener('change', () => applyTheme(theme));
+
+    // Pick up fields focused before the script finished loading.
+    const active = document.activeElement;
+    const k = classify(active);
+    if (active instanceof HTMLInputElement && k) void attach(active, k, true);
+    void companions; // re-exported helper kept for fill logic
+  },
+});

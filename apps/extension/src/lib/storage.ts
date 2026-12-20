@@ -55,6 +55,13 @@ export interface SessionSchema {
   status: 'loggedOut' | 'locked' | 'unlocked';
   syncedAt: number;
   vaultVersion: number;
+  /** A just-submitted login waiting for the user to confirm saving it. In memory only; cleared on lock and after 2 minutes. */
+  pending: PendingSave;
+}
+
+export interface PendingSave {
+  tabId: number; url: string; username: string; password: string;
+  mode: 'new' | 'update'; existingId: string | null; existingName: string | null; at: number;
 }
 
 export async function getLocal<K extends keyof LocalSchema>(k: K): Promise<LocalSchema[K] | undefined> {

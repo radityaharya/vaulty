@@ -1,0 +1,89 @@
+/*
+ * Content-script UI. Plain CSS on purpose: no Tailwind (its @property rules do not work in shadow roots)
+ * and every size is in px (rem would resolve against the host page's root font-size).
+ * Colours come from the shared tokens.css, which is prepended to this stylesheet.
+ */
+@import "@vaulty/ui/tokens.css";
+
+.root, .root * { box-sizing: border-box; }
+.root {
+  all: initial;
+  font: 400 13px/1.4 "Vaulty Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+  direction: ltr;
+  color-scheme: light;
+}
+.root.dark { color-scheme: dark; }
+.root * { font: inherit; color: inherit; margin: 0; padding: 0; border: 0; background: none; text-decoration: none; letter-spacing: inherit; text-transform: none; }
+.root svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+.root button { cursor: pointer; text-align: left; appearance: none; -webkit-appearance: none; }
+.root [hidden] { display: none !important; }
+
+.trigger, .menu, .prompt { pointer-events: auto; }
+.trigger {
+  position: fixed; z-index: 1; width: 22px; height: 22px; border-radius: 6px;
+  display: grid; place-items: center; color: var(--primary-foreground); background: var(--primary);
+  box-shadow: 0 1px 2px oklch(0 0 0 / 25%); cursor: pointer; transition: transform 120ms ease-out, opacity 120ms ease-out;
+}
+.trigger svg { width: 14px; height: 14px; }
+.trigger:hover { transform: scale(1.06); }
+.trigger.locked { background: var(--muted-foreground); }
+
+.menu {
+  position: fixed; z-index: 2; width: 288px; max-height: 340px; overflow: auto; padding: 4px;
+  background: var(--popover); color: var(--popover-foreground);
+  border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 10px 30px oklch(0 0 0 / 18%), 0 2px 6px oklch(0 0 0 / 10%);
+  animation: vaulty-pop 120ms ease-out both; transform-origin: top left;
+}
+.menu.up { transform-origin: bottom left; }
+.dark .menu { box-shadow: 0 10px 30px oklch(0 0 0 / 50%), 0 0 0 1px oklch(1 0 0 / 6%); }
+@keyframes vaulty-pop { from { opacity: 0; transform: translateY(-3px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .menu, .prompt { animation: none; } .trigger { transition: none; } }
+
+.head { padding: 6px 8px 4px; font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+.row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 7px;
+}
+.row[aria-selected="true"], .row:hover { background: var(--accent); }
+.avatar {
+  width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; flex: none;
+  font-size: 12px; font-weight: 600; background: var(--secondary); color: var(--secondary-foreground);
+}
+.avatar.icon { background: var(--muted); color: var(--muted-foreground); }
+.text { min-width: 0; flex: 1; display: grid; gap: 1px; }
+.name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge { font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: var(--muted); color: var(--muted-foreground); flex: none; }
+.sep { height: 1px; background: var(--border); margin: 4px 2px; }
+.empty { padding: 10px 8px 6px; }
+.empty .name { white-space: normal; }
+.empty .sub { white-space: normal; margin-top: 2px; }
+.toast { margin: 4px 6px 6px; font-size: 12px; color: var(--destructive); }
+
+.prompt {
+  position: fixed; z-index: 3; top: 16px; right: 16px; width: 320px; padding: 14px;
+  background: var(--popover); color: var(--popover-foreground);
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 12px 36px oklch(0 0 0 / 20%); display: grid; gap: 10px;
+  animation: vaulty-slide 160ms ease-out both;
+}
+.dark .prompt { box-shadow: 0 12px 36px oklch(0 0 0 / 55%), 0 0 0 1px oklch(1 0 0 / 6%); }
+@keyframes vaulty-slide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.prompt .top { display: flex; align-items: center; gap: 10px; }
+.prompt .title { font-size: 13px; font-weight: 600; }
+.prompt .actions { display: flex; gap: 8px; justify-content: flex-end; }
+.btn {
+  height: 28px; padding: 0 12px; border-radius: 7px; font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border);
+}
+.btn:hover { background: var(--accent); }
+.btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.btn.primary:hover { filter: brightness(1.08); background: var(--primary); }
+.close { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--muted-foreground); margin-left: auto; }
+.close:hover { background: var(--accent); color: var(--foreground); }
+.root :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }

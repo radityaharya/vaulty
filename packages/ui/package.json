@@ -6,6 +6,7 @@
   "description": "Shared design tokens and shadcn/ui (Base UI) components.",
   "exports": {
     "./theme.css": "./src/theme.css",
+    "./tokens.css": "./src/tokens.css",
     "./primitives/*": "./src/primitives/*.tsx",
     "./lib/*": "./src/lib/*.ts"
   },

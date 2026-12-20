@@ -1,4 +1,6 @@
 import { session } from '@/background/session';
+import { handleContent } from '@/background/content-api';
+import { parseCReq, type BgToContent } from '@/lib/content-protocol';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { generatePassphrase, generatePassword } from '@vaulty/core/generator';
 import { parseReq, type Req, type Res, type StatusInfo } from '@/lib/messages';
@@ -83,37 +85,54 @@ async function openSidePanel(windowId?: number) {
   await chrome.sidePanel.open({ windowId: w });
 }
 
+function toTab(tabId: number, msg: BgToContent, frameId?: number) {
+  return chrome.tabs.sendMessage(tabId, msg, frameId !== undefined ? { frameId } : undefined).catch(() => {});
+}
+
 export default defineBackground(() => {
   void applySurface();
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({ id: 'open-side-panel', title: 'Open Vaulty in side panel', contexts: ['action'] });
+    chrome.contextMenus.create({ id: 'fill', title: 'Fill with Vaulty', contexts: ['editable'] });
+    chrome.contextMenus.create({ id: 'generate', title: 'Generate password with Vaulty', contexts: ['editable'] });
   });
   chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === 'open-side-panel' && tab?.windowId !== undefined) void openSidePanel(tab.windowId);
+    if ((info.menuItemId === 'fill' || info.menuItemId === 'generate') && tab?.id !== undefined) {
+      void toTab(tab.id, info.menuItemId === 'fill' ? { v: 'open-menu' } : { v: 'fill-generated' }, info.frameId);
+    }
   });
   chrome.commands.onCommand.addListener((cmd) => {
     if (cmd === 'open-side-panel') void openSidePanel();
+    if (cmd === 'autofill') {
+      void chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => { if (t?.id !== undefined) void toTab(t.id, { v: 'open-menu' }); });
+    }
   });
   chrome.storage.onChanged.addListener((c, area) => {
     if (area === 'local' && c.settings) void applySurface();
   });
 
   chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
-    // Only our own extension pages may talk to the vault; content scripts get their own narrow API (milestone 4).
-    if (sender.id !== chrome.runtime.id || sender.tab?.url?.startsWith('http')) {
+    if (sender.id !== chrome.runtime.id) {
       sendResponse({ ok: false, error: 'forbidden' } satisfies Res);
       return false;
     }
-    const req = parseReq(raw);
-    if (!req) {
-      sendResponse({ ok: false, error: 'bad request' } satisfies Res);
-      return false;
+    const respond = (p: Promise<unknown>) => {
+      p.then(
+        (data) => sendResponse({ ok: true, data } satisfies Res),
+        (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies Res),
+      );
+      return true;
+    };
+    // Content scripts (running in web pages) get only the narrow, URL-checked API; never the full vault protocol.
+    if (sender.tab?.url?.startsWith('http') || sender.url?.startsWith('http')) {
+      const creq = parseCReq(raw);
+      if (!creq) { sendResponse({ ok: false, error: 'bad request' } satisfies Res); return false; }
+      return respond(handleContent(creq, sender));
     }
-    handle(req).then(
-      (data) => sendResponse({ ok: true, data } satisfies Res),
-      (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies Res),
-    );
-    return true;
+    const req = parseReq(raw);
+    if (!req) { sendResponse({ ok: false, error: 'bad request' } satisfies Res); return false; }
+    return respond(handle(req));
   });
 
   chrome.alarms.onAlarm.addListener((a) => void session.onAlarm(a.name));

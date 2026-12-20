@@ -18,10 +18,12 @@ export default defineConfig({
     side_panel: { default_path: 'sidepanel.html' },
     commands: {
       'open-side-panel': { suggested_key: { default: 'Alt+Shift+V' }, description: 'Open Vaulty in the side panel' },
+      autofill: { suggested_key: { default: 'Ctrl+Shift+L' }, description: 'Fill the focused field with Vaulty' },
       _execute_action: { suggested_key: { default: 'Alt+Shift+L' }, description: 'Open Vaulty' },
     },
     permissions: ['storage', 'alarms', 'idle', 'contextMenus', 'clipboardWrite', 'sidePanel', 'activeTab', 'scripting', 'offscreen'],
     host_permissions: ['<all_urls>'],
+    web_accessible_resources: [{ resources: ['fonts/geist.woff2'], matches: ['<all_urls>'] }],
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
     },

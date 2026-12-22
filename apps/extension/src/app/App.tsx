@@ -4,6 +4,7 @@ import { RouterProvider, createRootRoute, createRoute, createRouter, createHashH
 import { Loader2 } from 'lucide-react';
 import { queryClient, settingsQ, startLiveSync, statusQ } from './lib/queries';
 import { useTheme } from './lib/theme';
+import { SiteIcons } from './lib/site-icons';
 import { Toaster } from './components/toast';
 import { Login } from './screens/Login';
 import { Unlock } from './screens/Unlock';
@@ -96,7 +97,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <div className="h-full">
-        <Gate />
+        <SiteIcons><Gate /></SiteIcons>
         <Toaster />
       </div>
     </QueryClientProvider>

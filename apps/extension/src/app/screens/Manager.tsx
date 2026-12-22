@@ -43,7 +43,7 @@ const Row = memo(function Row({ item, top, first, last, active, checked, selecti
         first && 'rounded-t-xl border-t', last ? 'rounded-b-xl border-b' : 'border-b border-b-border/60',
         active ? 'z-10 rounded-lg bg-muted shadow-[inset_0_0_0_1.5px_var(--foreground)]' : checked ? 'bg-muted' : 'hover:bg-[color-mix(in_srgb,var(--muted)_45%,var(--card))]')}>
       <span className="relative size-9 shrink-0">
-        <ItemIcon type={item.type} name={item.name} className={cn(selecting ? 'invisible' : 'group-hover:invisible')} />
+        <ItemIcon type={item.type} name={item.name} hosts={item.hosts} className={cn(selecting ? 'invisible' : 'group-hover:invisible')} />
         <button type="button" role="checkbox" aria-checked={checked} aria-label={`Select ${item.name}`} tabIndex={-1} onClick={(e) => { e.stopPropagation(); onCheck(item.id, e.shiftKey); }}
           className={cn('absolute inset-0 place-items-center', selecting ? 'grid' : 'hidden group-hover:grid')}>
           <span className={cn('grid size-5 place-items-center rounded-xs border', checked ? 'border-primary bg-primary text-brand-on-primary' : 'border-input bg-card')}>{checked && <Check className="size-3.5" strokeWidth={2.5} />}</span>

@@ -146,7 +146,12 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 
 // ---------- 3. second registration for the same account reuses the passkey list (excludeCredentials)
 {
-  const res = await site.evaluate(() => (window as any).run('reg'));
+  let res: any;
+  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('reg')).then((x) => (res = x)); });
+  ok(!!(await win.$('[data-testid=pk-existing]')) && !(await win.$('[data-testid=pk-choice]')), 'registering again opens a window that says there already is a passkey');
+  await win.screenshot({ path: `${OUT}passkey-exists.png` });
+  await win.click('[data-testid=pk-approve]').catch(() => {});
+  for (let i = 0; i < 60 && !res; i++) await sleep(100);
   ok(res?.error === 'InvalidStateError', 'excludeCredentials honoured: registering the same passkey again is refused', res);
 }
 

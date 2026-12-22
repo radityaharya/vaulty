@@ -21,7 +21,7 @@ docker rm -f vw-tf >/dev/null 2>&1 || true
 rm -rf "$DATA" && mkdir -p "$DATA"
 docker run -d --name vw-tf --network host -v "$DATA":/data -v "$TLS/ca.pem":/tls/ca.pem:ro -e SSL_CERT_FILE=/tls/ca.pem \
   -e ROCKET_PORT=8081 -e DOMAIN=https://localhost:8081 -v "$TLS/cert.pem":/tls/cert.pem:ro -v "$TLS/key.pem":/tls/key.pem:ro -e ROCKET_TLS='{certs="/tls/cert.pem",key="/tls/key.pem"}' -e SIGNUPS_ALLOWED=true \
-  -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 \
+  -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 -e UNAUTHENTICATED_RATELIMIT_SECONDS=1 -e UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000 \
   -e YUBICO_CLIENT_ID=12345 -e YUBICO_SECRET_KEY=c2VjcmV0c2VjcmV0c2VjcmV0c2U= -e YUBICO_SERVER=https://localhost:9300/wsapi/2.0/verify \
   -e SMTP_HOST=localhost -e SMTP_PORT=2525 -e SMTP_SECURITY=off -e SMTP_FROM=vw@vaulty.local -e REQUIRE_DEVICE_EMAIL=false \
   vaultwarden/server:1.38.0 >/dev/null

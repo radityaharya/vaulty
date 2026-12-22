@@ -38,7 +38,7 @@ await page.reload();
 await page.waitForSelector('[role=option]');
 const opts = await page.$$('[role=option]');
 for (const o of opts) if ((await o.evaluate((e) => e.textContent ?? '')).includes('E2E attachments')) { await o.click(); break; }
-await page.waitForSelector('[data-testid=attachment-input]', { hidden: true });
+await page.waitForSelector('[data-testid=attachment-input]');
 ok(true, 'detail pane shows the Attachments section with an Attach file button');
 
 // ---- upload through the UI: text file with a marker we can look for in the server's copy

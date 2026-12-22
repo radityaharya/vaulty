@@ -183,10 +183,10 @@ export default defineContentScript({
       const el = card ?? h('div', 'card', undefined, { role: 'group' });
       el.setAttribute('aria-label', `Details of ${x.name}`);
       el.replaceChildren();
-      const letter = monogram(x.name);
       const top_ = h('div', 'top');
-      const av = h('span', letter ? 'avatar' : 'avatar icon');
-      av.append(letter ?? icon('key-round'));
+      const face = avatarOf(x);
+      const av = h('span', avatarClass(face));
+      av.append(face);
       const title = h('div', 'text');
       title.append(h('span', 'title', x.name), h('span', 'sub', x.host));
       top_.append(av, title);
@@ -232,6 +232,22 @@ export default defineContentScript({
       place();
     }
 
+    /** The website's icon, else the item's letter. Drawn on a canvas, because the page's CSP can block images. */
+    const avatarOf = (x: CMatch): Node => {
+      const letter = monogram(x.name);
+      const plain = () => (letter ? document.createTextNode(letter) : icon('key-round'));
+      if (!x.icon) return plain();
+      const c = h('canvas');
+      void (async () => {
+        const bytes = Uint8Array.from(atob(x.icon.slice(x.icon.indexOf(',') + 1)), (ch) => ch.charCodeAt(0));
+        const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }));
+        c.width = bmp.width; c.height = bmp.height;
+        c.getContext('2d')!.drawImage(bmp, 0, 0);
+      })().catch(() => { c.parentElement?.classList.remove('site'); c.replaceWith(plain()); });
+      return c;
+    };
+    const avatarClass = (n: Node) => (n instanceof HTMLCanvasElement ? 'avatar site' : n instanceof SVGElement ? 'avatar icon' : 'avatar');
+
     /** The text with the typed part in bold. */
     const marked = (cls: string, text: string) => {
       const el = h('span', cls);
@@ -243,7 +259,7 @@ export default defineContentScript({
 
     const row = (avatar: Node, title: string, sub: string, onPick: () => void, badge?: string, match?: CMatch) => {
       const b = h('button', 'row', undefined, { type: 'button', role: 'option', 'aria-selected': 'false' });
-      const av = h('span', avatar instanceof SVGElement ? 'avatar icon' : 'avatar');
+      const av = h('span', avatarClass(avatar));
       av.append(avatar);
       const text = h('span', 'text');
       text.append(marked('name', title), marked('sub', sub));
@@ -302,8 +318,7 @@ export default defineContentScript({
           if (at === 0) m.append(h('div', 'head', n === 1 ? `Elsewhere on ${x.site}` : k === 'otp' ? 'One-time codes' : 'Log in as…'));
           const who = x.username || 'No username';
           const sub = n === 1 && x.host && !x.name.toLowerCase().includes(x.host.toLowerCase()) ? `${who} · ${x.host}` : who;
-          const letter = monogram(x.name);
-          m.append(row(letter ? document.createTextNode(letter) : icon('key-round'), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : x.hasTotp && k !== 'otp' ? '2FA' : undefined, x));
+          m.append(row(avatarOf(x), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : x.hasTotp && k !== 'otp' ? '2FA' : undefined, x));
         }
         if (!matches.length && !newPw) {
           const e = h('div', 'empty');

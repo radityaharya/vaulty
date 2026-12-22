@@ -3,11 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useNavigate } from '@tanstack/react-router';
 import { useForm } from '@tanstack/react-form';
 import { Eye, EyeOff, KeyRound, Loader2, Plus, Trash2, WandSparkles, X } from 'lucide-react';
+import { hostsOf } from '@/lib/hosts';
 import { send, type CipherInput } from '@/lib/messages';
 import { CARD_KEYS, CipherType, IDENTITY_KEYS, type CipherView, type IdentityKey } from '@vaulty/core/vault/types';
 import { Button } from '@vaulty/ui/primitives/button';
 import { Input } from '@vaulty/ui/primitives/input';
-import { Textarea } from '@vaulty/ui/primitives/textarea';
 import { Select } from '@vaulty/ui/primitives/select';
 import { Switch } from '@vaulty/ui/primitives/switch';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
@@ -22,6 +22,7 @@ import { PasswordGate } from '../components/PasswordGate';
 import { ItemIcon } from '../components/ItemIcon';
 import { Generator } from '../components/Generator';
 import { toast, toastUndo } from '../components/toast';
+import { FieldGroup, FieldRow } from '../components/vaulty/field-group';
 import { StrengthMeter } from '../components/vaulty/strength-meter';
 
 interface Values {
@@ -54,20 +55,33 @@ const LABELS: Record<string, string> = {
 const MATCHES: [number, string][] = [[0, 'Domain'], [1, 'Host'], [2, 'Starts with'], [3, 'Exact'], [4, 'Regex'], [5, 'Never']];
 const FIELD_TYPES = [[0, 'Text'], [1, 'Hidden'], [2, 'Checkbox']] as const;
 
-function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
+const ROW = 'relative flex min-h-[58px] items-center gap-0.5 pr-2 first:rounded-t-xl last:rounded-b-xl has-[input:focus,textarea:focus]:z-10 has-[input:focus,textarea:focus]:shadow-[inset_0_0_0_1.5px_var(--foreground),0_0_0_3px_var(--ring-halo)]';
+const BARE = 'w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground';
+
+function Group({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
-    <div className="grid gap-1.5">
-      <label htmlFor={htmlFor} className="text-xs font-semibold">{label}</label>
-      {children}
+    <section>
+      {title && <h3 className="mb-1.5 px-1 text-xs font-semibold text-muted-foreground">{title}</h3>}
+      <FieldGroup className="border-input">{children}</FieldGroup>
+    </section>
+  );
+}
+
+/** Looks like a row on the item page, but the value can be typed. The input fills the row, so a click anywhere lands in it. */
+function EditRow({ label, id, aside, trailing, className, ...input }: { label: string; id: string; aside?: React.ReactNode; trailing?: React.ReactNode } & React.ComponentProps<'input'>) {
+  return (
+    <div className={ROW}>
+      <div className="pointer-events-none absolute left-3.5 top-[9px] flex items-center gap-2 text-xs font-medium text-muted-foreground"><label htmlFor={id}>{label}</label>{aside}</div>
+      <input id={id} autoComplete="off" className={cn(BARE, 'h-[58px] pl-3.5 pt-[22px]', className)} {...input} />
+      {trailing}
     </div>
   );
 }
-const Heading = ({ children }: { children: React.ReactNode }) => <h3 className="mt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{children}</h3>;
 
 function Strength({ password }: { password: string }) {
   const q = useQuery({ queryKey: ['strength', password], queryFn: () => send<number>({ t: 'strength', password }), enabled: !!password, gcTime: 0, placeholderData: (p) => p });
   if (!password || q.data === undefined) return null;
-  return <div className="flex items-center gap-2"><StrengthMeter value={meterValue(q.data)} /><span className="text-2xs text-muted-foreground">{password.length} chars</span></div>;
+  return <><StrengthMeter value={meterValue(q.data)} /><span className="text-2xs">{password.length} chars</span></>;
 }
 
 function EditorForm({ type, existing, onDone, onCancel }: { type: number; existing?: CipherView; onDone: (id: string) => void; onCancel: () => void }) {
@@ -78,7 +92,6 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
   const [shown, setShown] = useState(false);
   const [error, setError] = useState('');
   const [start] = useState(() => initial(type, existing, existing ? null : getDraft()));
-  const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => () => setDraft(null), []);
 
   useEffect(() => {
@@ -122,7 +135,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
 
   const save = (
     <form.Subscribe selector={(s) => s.isSubmitting}>{(busy) => (
-      <Button type="submit" size="sm" disabled={busy}>{busy && <Loader2 className="animate-spin" />}Save</Button>
+      <Button type="submit" size="sm" className="px-4" disabled={busy}>{busy && <Loader2 className="animate-spin" />}Save</Button>
     )}</form.Subscribe>
   );
 
@@ -141,145 +154,126 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
       </DialogContent>
     </Dialog>
     <form onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void form.handleSubmit(); }} className="flex h-full flex-col">
-      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-3">
-        <Button type="button" variant="ghost" size="icon" aria-label="Cancel" onClick={onCancel}><X /></Button>
-        <h2 className="min-w-0 flex-1 truncate font-display text-lg font-bold">{existing ? 'Edit' : 'New'} {typeLabel(type).toLowerCase()}</h2>
-        <form.Subscribe selector={(s) => s.isDirty}>{(dirty) => dirty && <span className="text-xs text-muted-foreground">Unsaved</span>}</form.Subscribe>
+      <header className="flex h-[52px] shrink-0 items-center gap-1 px-3">
+        <Button type="button" variant="ghost" size="icon" aria-label="Cancel" title="Cancel" onClick={onCancel}><X /></Button>
+        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold">{existing ? 'Edit' : 'New'} {typeLabel(type).toLowerCase()}</h2>
+        <form.Subscribe selector={(s) => s.isDirty}>{(dirty) => dirty && <span className="px-2 text-xs text-muted-foreground">Unsaved</span>}</form.Subscribe>
+        {save}
       </header>
+      {error && <p role="alert" className="px-4 pb-3 text-xs text-destructive-text">{error}</p>}
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[480px] flex-col gap-3 px-3.5 py-3.5">
-          <form.Field name="name" validators={{ onSubmit: ({ value }) => (value.trim() ? undefined : 'Name is required') }}>
-            {(f) => (
-              <div className="flex items-end gap-3">
-                <ItemIcon type={type} name={f.state.value || typeLabel(type)} size="lg" emphasis />
-                <div className="min-w-0 flex-1">
-                  <Row label="Name" htmlFor="f-name">
-                    <Input id="f-name" autoFocus value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} aria-invalid={f.state.meta.errors.length > 0} />
-                  </Row>
-                  {f.state.meta.errors.length > 0 && <p role="alert" className="mt-1 text-xs text-destructive-text">{String(f.state.meta.errors[0])}</p>}
-                </div>
-              </div>
-            )}
-          </form.Field>
-          <form.Field name="folderId">{(f) => (
-            <Row label="Folder" htmlFor="f-folder">
-              <Select id="f-folder" value={f.state.value} onChange={f.handleChange} options={[['', 'No folder'], ...(list?.folders ?? []).map((fo) => [fo.id, fo.name] as const)]} />
-            </Row>
-          )}</form.Field>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex flex-col gap-3 px-4 pb-4 pt-1">
+          <div className="flex items-center gap-3.5">
+            <form.Subscribe selector={(s) => s.values.name}>{(name) => <ItemIcon type={type} name={name || typeLabel(type)} hosts={hostsOf(existing?.login?.uris)} size="lg" emphasis />}</form.Subscribe>
+            <div className="min-w-0 flex-1">
+              <form.Field name="name" validators={{ onSubmit: ({ value }) => (value.trim() ? undefined : 'Name is required') }}>{(f) => {
+                const bad = f.state.meta.errors.length > 0;
+                return (
+                  <>
+                    <Input id="f-name" autoFocus aria-label="Name" placeholder="Name" autoComplete="off" className="h-11 font-display text-lg font-bold" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} aria-invalid={bad} aria-describedby={bad ? 'f-name-error' : undefined} />
+                    {bad && <p id="f-name-error" role="alert" className="mt-1 text-xs text-destructive-text">{String(f.state.meta.errors[0])}</p>}
+                  </>
+                );
+              }}</form.Field>
+              <form.Field name="folderId">{(f) => (
+                <Select id="f-folder" aria-label="Folder" size="sm" className="mt-1 max-w-full border-transparent bg-transparent text-xs text-muted-foreground" value={f.state.value} onChange={f.handleChange} options={[['', 'No folder'], ...(list?.folders ?? []).map((fo) => [fo.id, fo.name] as const)]} />
+              )}</form.Field>
+            </div>
+          </div>
 
           {type === CipherType.Login && (
-            <>
-              <Heading>Login</Heading>
-              <form.Field name="username">{(f) => (
-                <Row label="Username" htmlFor="f-user"><Input id="f-user" autoComplete="off" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} /></Row>
-              )}</form.Field>
+            <Group>
+              <form.Field name="username">{(f) => <EditRow id="f-user" label="Username" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />}</form.Field>
               <form.Field name="password">{(f) => (
-                <Row label="Password" htmlFor="f-pass">
-                  <div className="field-focus flex h-10 items-center gap-1 rounded-lg border border-input bg-card pl-3 pr-1">
-                    <input id="f-pass" autoComplete="off" spellCheck={false} type={shown ? 'text' : 'password'} className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm outline-none" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />
-                    <Button type="button" variant="ghost" size="icon" aria-label={shown ? 'Hide password' : 'Show password'} onClick={() => setShown(!shown)}>{shown ? <EyeOff /> : <Eye />}</Button>
-                    <Button type="button" variant={gen ? 'default' : 'ghost'} size="icon" aria-label="Generate password" aria-expanded={gen} onClick={() => setGen((g) => !g)}><WandSparkles /></Button>
-                  </div>
-                  <Strength password={f.state.value} />
-                  {gen && <Generator onUse={(v) => { f.handleChange(v); setShown(true); setGen(false); }} />}
-                </Row>
+                <>
+                  <EditRow id="f-pass" label="Password" aside={<Strength password={f.state.value} />} spellCheck={false} type={shown ? 'text' : 'password'} className="font-mono" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)}
+                    trailing={<>
+                      <Button type="button" variant="ghost" size="icon" aria-label={shown ? 'Hide password' : 'Show password'} onClick={() => setShown(!shown)}>{shown ? <EyeOff /> : <Eye />}</Button>
+                      <Button type="button" variant={gen ? 'default' : 'ghost'} size="icon" aria-label="Generate password" title="Generate password" aria-expanded={gen} onClick={() => setGen((g) => !g)}><WandSparkles /></Button>
+                    </>} />
+                  {gen && <div className="p-2"><Generator onUse={(v) => { f.handleChange(v); setShown(true); setGen(false); }} /></div>}
+                </>
               )}</form.Field>
-              <form.Field name="totp">{(f) => (
-                <Row label="Authenticator key (TOTP)" htmlFor="f-totp">
-                  <Input id="f-totp" autoComplete="off" spellCheck={false} placeholder="Base32 secret or otpauth:// URI" className="font-mono" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />
-                </Row>
-              )}</form.Field>
-              <form.Field name="uris" mode="array">{(f) => (
-                <Row label="Websites">
-                  <div className="flex flex-col gap-1.5">
-                    {f.state.value.map((_, i) => (
-                      <div key={i} className="flex items-center gap-1.5">
-                        <form.Field name={`uris[${i}].uri`}>{(uf) => <Input aria-label={`Website ${i + 1}`} placeholder="https://" value={uf.state.value} onChange={(e) => uf.handleChange(e.target.value)} />}</form.Field>
-                        <form.Field name={`uris[${i}].match`}>{(mf) => (
-                          <Select aria-label={`Match for website ${i + 1}`} className="w-[104px] shrink-0" value={mf.state.value ?? -1} onChange={(v) => mf.handleChange(v === -1 ? null : v)} options={[[-1, 'Default'], ...MATCHES]} />
-                        )}</form.Field>
-                        <Button type="button" variant="ghost" size="icon" aria-label={`Remove website ${i + 1}`} onClick={() => f.removeValue(i)}><X /></Button>
-                      </div>
-                    ))}
-                    <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => f.pushValue({ uri: '', match: null })}><Plus />Add website</Button>
-                  </div>
-                </Row>
-              )}</form.Field>
+              <form.Field name="totp">{(f) => <EditRow id="f-totp" label="Authenticator key" spellCheck={false} placeholder="Secret or otpauth:// link" className="font-mono placeholder:font-sans" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />}</form.Field>
               {existing?.login?.fido2Credentials.map((p) => (
-                <div key={p.credentialId} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
-                  <span className="grid size-8 place-items-center rounded-md bg-brand text-brand-foreground"><KeyRound className="size-3.5" /></span>
-                  <div className="min-w-0"><div className="text-sm font-semibold">Passkey</div><div className="truncate text-xs text-muted-foreground">{p.userName || p.rpId} · {p.rpId}</div></div>
-                </div>
+                <FieldRow key={p.credentialId} label="Passkey" value={`${p.userDisplayName || p.userName || p.rpId} · ${p.rpId}`}
+                  leading={<span className="grid size-8 place-items-center rounded-md bg-brand text-brand-foreground"><KeyRound className="size-3.5" /></span>} />
               ))}
-            </>
+              <form.Field name="uris" mode="array">{(f) => (
+                <>
+                  {f.state.value.map((_, i) => (
+                    <form.Field key={i} name={`uris[${i}].uri`}>{(uf) => (
+                      <EditRow id={`f-uri-${i}`} label={i === 0 ? 'Website' : `Website ${i + 1}`} aria-label={`Website ${i + 1}`} inputMode="url" spellCheck={false} placeholder="https://" value={uf.state.value} onChange={(e) => uf.handleChange(e.target.value)}
+                        trailing={<>
+                          <form.Field name={`uris[${i}].match`}>{(mf) => (
+                            <Select aria-label={`Match for website ${i + 1}`} size="sm" className="shrink-0 border-transparent bg-transparent text-xs text-muted-foreground" value={mf.state.value ?? -1} onChange={(v) => mf.handleChange(v === -1 ? null : v)} options={[[-1, 'Default match'], ...MATCHES]} />
+                          )}</form.Field>
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Remove website ${i + 1}`} onClick={() => f.removeValue(i)}><X /></Button>
+                        </>} />
+                    )}</form.Field>
+                  ))}
+                  <div className="px-1.5 py-1"><Button type="button" variant="ghost" size="sm" onClick={() => f.pushValue({ uri: '', match: null })}><Plus />Add website</Button></div>
+                </>
+              )}</form.Field>
+            </Group>
           )}
 
           {type === CipherType.Card && (
-            <>
-              <Heading>Card details</Heading>
+            <Group>
               {CARD_KEYS.map((k) => (
-                <form.Field key={k} name={`card.${k}`}>{(f) => (
-                  <Row label={LABELS[k]!} htmlFor={`f-${k}`}><Input id={`f-${k}`} autoComplete="off" className={k === 'number' || k === 'code' ? 'font-mono' : ''} value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} /></Row>
-                )}</form.Field>
+                <form.Field key={k} name={`card.${k}`}>{(f) => <EditRow id={`f-${k}`} label={LABELS[k]!} className={k === 'number' || k === 'code' ? 'font-mono' : undefined} value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />}</form.Field>
               ))}
-            </>
+            </Group>
           )}
 
           {type === CipherType.Identity && (
-            <>
-              <Heading>Identity</Heading>
+            <Group>
               {IDENTITY_KEYS.map((k) => (
-                <form.Field key={k} name={`identity.${k}`}>{(f) => (
-                  <Row label={LABELS[k] ?? k} htmlFor={`f-${k}`}><Input id={`f-${k}`} autoComplete="off" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} /></Row>
-                )}</form.Field>
+                <form.Field key={k} name={`identity.${k}`}>{(f) => <EditRow id={`f-${k}`} label={LABELS[k] ?? k} value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />}</form.Field>
               ))}
-            </>
+            </Group>
           )}
 
-          <Heading>Custom fields</Heading>
-          <form.Field name="fields" mode="array">{(f) => (
-            <div className="flex flex-col gap-2">
-              {f.state.value.map((field, i) => (
-                <div key={i} className="flex items-center gap-1.5">
-                  <form.Field name={`fields[${i}].name`}>{(nf) => <Input aria-label={`Field ${i + 1} name`} placeholder="Name" className="w-[38%]" value={nf.state.value} onChange={(e) => nf.handleChange(e.target.value)} />}</form.Field>
-                  <form.Field name={`fields[${i}].value`}>{(vf) => field.type === 2
-                    ? <span className="flex flex-1 items-center pl-1"><Switch aria-label={`Field ${i + 1} value`} checked={vf.state.value === 'true'} onCheckedChange={(v) => vf.handleChange(String(v))} /></span>
-                    : field.type === 3 ? <span className="flex-1 px-3 text-xs text-muted-foreground">Linked to another field</span>
-                    : <Input aria-label={`Field ${i + 1} value`} placeholder="Value" type={field.type === 1 ? 'password' : 'text'} value={vf.state.value} onChange={(e) => vf.handleChange(e.target.value)} />}</form.Field>
-                  <Button type="button" variant="ghost" size="icon" aria-label={`Remove field ${i + 1}`} onClick={() => f.removeValue(i)}><X /></Button>
-                </div>
-              ))}
-              <div className="flex gap-1.5">
-                {FIELD_TYPES.map(([t, label]) => (
-                  <button key={t} type="button" onClick={() => f.pushValue({ name: '', value: t === 2 ? 'false' : '', type: t })} className="flex h-7 items-center gap-1 rounded-full border border-input px-3 text-xs font-medium hover:bg-accent"><Plus className="size-3" />{label}</button>
+          <Group title="Notes">
+            <form.Field name="notes">{(f) => (
+              <div className={cn(ROW, 'pr-0')}><textarea id="f-notes" aria-label="Notes" rows={type === CipherType.SecureNote ? 8 : 2} className={cn(BARE, 'field-sizing-content block min-h-[58px] resize-none px-3.5 py-3')} value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} /></div>
+            )}</form.Field>
+          </Group>
+
+          <Group title="Custom fields">
+            <form.Field name="fields" mode="array">{(f) => (
+              <>
+                {f.state.value.map((field, i) => (
+                  <div key={i} className={ROW}>
+                    <div className="min-w-0 flex-1 py-[7px] pl-3.5">
+                      <form.Field name={`fields[${i}].name`}>{(nf) => <input aria-label={`Field ${i + 1} name`} placeholder="Field name" autoComplete="off" className={cn(BARE, 'h-5 text-xs font-medium text-muted-foreground')} value={nf.state.value} onChange={(e) => nf.handleChange(e.target.value)} />}</form.Field>
+                      {field.type === 3 ? <p className="text-sm">Linked to another field</p> : field.type !== 2 && (
+                        <form.Field name={`fields[${i}].value`}>{(vf) => <input aria-label={`Field ${i + 1} value`} placeholder="Value" autoComplete="off" type={field.type === 1 ? 'password' : 'text'} className={cn(BARE, 'h-6', field.type === 1 && 'font-mono placeholder:font-sans')} value={vf.state.value} onChange={(e) => vf.handleChange(e.target.value)} />}</form.Field>
+                      )}
+                    </div>
+                    {field.type === 2 && <form.Field name={`fields[${i}].value`}>{(vf) => <Switch aria-label={`Field ${i + 1} value`} className="mr-2" checked={vf.state.value === 'true'} onCheckedChange={(v) => vf.handleChange(String(v))} />}</form.Field>}
+                    <Button type="button" variant="ghost" size="icon" aria-label={`Remove field ${i + 1}`} onClick={() => f.removeValue(i)}><X /></Button>
+                  </div>
                 ))}
-              </div>
-            </div>
-          )}</form.Field>
+                <div className="flex gap-1 px-1.5 py-1">
+                  {FIELD_TYPES.map(([t, label]) => <Button key={t} type="button" variant="ghost" size="sm" onClick={() => f.pushValue({ name: '', value: t === 2 ? 'false' : '', type: t })}><Plus />{label}</Button>)}
+                </div>
+              </>
+            )}</form.Field>
+          </Group>
 
-          <form.Field name="notes">{(f) => (
-            <Row label="Notes" htmlFor="f-notes"><Textarea id="f-notes" rows={type === CipherType.SecureNote ? 8 : 3} value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} /></Row>
-          )}</form.Field>
-
-          <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
+          <Group>
             <form.Field name="favorite">{(f) => (
-              <label className="flex h-11 items-center justify-between gap-4 px-3.5 text-sm">Favorite<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Favorite" /></label>
+              <label className="flex h-12 items-center justify-between gap-4 px-3.5 text-sm">Favorite<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Favorite" /></label>
             )}</form.Field>
             <form.Field name="reprompt">{(f) => (
-              <label className="flex h-11 items-center justify-between gap-4 px-3.5 text-sm">Ask for master password before use<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Require master password" /></label>
+              <label className="flex h-12 items-center justify-between gap-4 px-3.5 text-sm">Ask for master password before use<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Require master password" /></label>
             )}</form.Field>
-          </div>
-          {error && <p role="alert" className="text-xs text-destructive-text">{error}</p>}
+          </Group>
+          {existing && <Button type="button" variant="destructive-ghost" size="sm" className="self-start" onClick={() => void trash()}><Trash2 />Move to trash</Button>}
         </div>
       </div>
-
-      <footer className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2.5">
-        {existing && <Button type="button" variant="destructive-ghost" size="sm" onClick={() => void trash()}><Trash2 />Move to trash</Button>}
-        <span className="flex-1" />
-        <Button type="button" variant="outline" size="sm" onClick={onCancel}>Cancel</Button>
-        {save}
-      </footer>
     </form>
     </>
   );

@@ -14,12 +14,21 @@ interface ItemTileProps {
   size?: keyof typeof SIZES
   /** Dark ink tile with lime letter: used for the item matching the current site and in detail headers. */
   emphasis?: boolean
+  /** The website's own icon, as a data URL. Replaces the letter. */
+  icon?: string
   className?: string
 }
 
-export function ItemTile({ type, name, size = "md", emphasis, className }: ItemTileProps) {
+export function ItemTile({ type, name, size = "md", emphasis, icon, className }: ItemTileProps) {
   const base = cn("flex shrink-0 items-center justify-center font-display font-bold", SIZES[size])
 
+  if (type === "login" && icon) {
+    return (
+      <span aria-hidden className={cn(base, "rounded-md border border-border bg-icon-plate", size === "lg" && "rounded-xl", className)}>
+        <img src={icon} alt="" draggable={false} className="size-[68%] object-contain" />
+      </span>
+    )
+  }
   if (type === "login") {
     const look = emphasis ? "bg-tile text-brand rounded-md" : NEUTRAL
     return <span aria-hidden className={cn(base, look, size === "lg" && "rounded-xl", className)}>{monogram(name) ?? <Globe />}</span>

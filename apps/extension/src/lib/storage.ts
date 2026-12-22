@@ -17,6 +17,8 @@ export interface Settings {
   autofillMenu: boolean;
   savePrompt: boolean;
   passkeys: boolean;
+  /** Website icons, fetched by the user's own server. */
+  siteIcons: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autofillMenu: true,
   savePrompt: true,
   passkeys: true,
+  siteIcons: true,
 };
 
 /** Everything here is already encrypted or non-secret. Never decrypted data. */
@@ -57,6 +60,8 @@ export interface LocalSchema {
   neverSave: string[];
   /** Item id to last use. Ids and times only. */
   usage: Record<string, number>;
+  /** Website icons by hostname, encrypted with the user key. */
+  icons: string;
 }
 
 export interface SessionSchema {
@@ -72,6 +77,8 @@ export interface SessionSchema {
   syncError: string | null;
   syncedAt: number;
   vaultVersion: number;
+  /** Goes up when new website icons are ready. */
+  iconsAt: number;
   /** Last password health result (scores and names, no passwords). In memory only; cleared on lock. */
   health: { version: number; data: HealthData };
   /** A just-submitted login waiting for the user to confirm saving it. In memory only; cleared on lock and after 2 minutes. */

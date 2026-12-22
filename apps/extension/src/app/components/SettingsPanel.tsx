@@ -141,6 +141,7 @@ export function SettingsPanel({ onTrash, extra }: { onTrash?: () => void; extra?
       </Group>
 
       <Group title="Appearance">
+        <Row title="Website icons" hint="Your server looks them up"><Switch aria-label="Website icons" checked={s.siteIcons} onCheckedChange={(v) => void patch({ siteIcons: v })} /></Row>
         <Segmented label="Theme" value={s.theme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(v) => void patch({ theme: v })} />
         <Segmented label="Popup layout" value={s.twoPane ? 'two' : 'one'} options={[['one', 'One panel'], ['two', 'Two panels']]} onChange={(v) => void patch({ twoPane: v === 'two' })} />
         <Segmented label="Toolbar button opens" value={s.surface} options={[['popup', 'Popup'], ['sidepanel', 'Side panel']]} onChange={(v) => void patch({ surface: v })} />

@@ -85,6 +85,8 @@
   font: 700 13px/1 "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; background: var(--tile); color: var(--brand);
 }
 .avatar.icon { background: var(--secondary); color: var(--secondary-foreground); }
+.avatar.site { background: var(--icon-plate); border: 1px solid var(--border); }
+.avatar canvas { display: block; max-width: 19px; max-height: 19px; }
 .text { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .root .name:has(b) { font-weight: 500; }

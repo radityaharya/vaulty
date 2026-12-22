@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { ArrowRight, ChevronLeft, Download, ExternalLink, File as FileIcon, KeyRound, Loader2, MoreHorizontal, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { hostsOf } from '@/lib/hosts';
 import { send } from '@/lib/messages';
 import { Button } from '@vaulty/ui/primitives/button';
 import { Badge } from '@vaulty/ui/primitives/badge';
@@ -308,7 +309,7 @@ export function DetailPane({ id, onBack, onLeave }: { id: string; onBack?: () =>
       <div className="flex shrink-0 items-center gap-3.5 px-4 pb-3">
         {c ? (
           <>
-            <ItemIcon type={c.type} name={c.name} size="lg" emphasis />
+            <ItemIcon type={c.type} name={c.name} hosts={hostsOf(c.login?.uris)} size="lg" emphasis />
             <div className="min-w-0 flex-1">
               <h2 className="truncate font-display text-xl font-bold leading-tight">{c.name}</h2>
               <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">

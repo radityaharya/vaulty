@@ -3,7 +3,7 @@
 // Vaultwarden refuses a TOTP code it has already accepted, so each suite starts in a fresh 30 s window.
 import { spawnSync } from 'node:child_process';
 
-const SUITES = ['e2e-session', 'e2e-v2', 'e2e-popup', 'e2e-vault', 'e2e-flow', 'e2e-autofill', 'e2e-hostile', 'e2e-page-prompts', 'e2e-passkeys', 'e2e-options', 'e2e-attachments'];
+const SUITES = ['e2e-session', 'e2e-v2', 'e2e-popup', 'e2e-vault', 'e2e-flow', 'e2e-autofill', 'e2e-hostile', 'e2e-icons', 'e2e-page-prompts', 'e2e-passkeys', 'e2e-passkeys-synced', 'e2e-options', 'e2e-attachments'];
 const TWO_FACTOR = 'e2e-twofactor';
 
 const flag = (name: string) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? '').split(',').filter(Boolean);

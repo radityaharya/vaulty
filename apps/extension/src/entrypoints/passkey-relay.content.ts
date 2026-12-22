@@ -25,9 +25,10 @@ export default defineContentScript({
         ask({ c: 'pkAvailable' }).then((r) => reply(true, r?.ok === true && r.data === true), () => reply(true, false));
         return;
       }
-      // A window may only open after the user has interacted with this page. Otherwise Chrome's own rules apply.
-      if (!navigator.userActivation.hasBeenActive) { reply(false, 'pk:fallback'); return; }
-      ask({ c: d.kind === 'create' ? 'pkCreate' : 'pkGet', opts: d.opts }).then(
+      // Saving a passkey needs a click or key press on this page first. For signing in, the background decides.
+      const used = navigator.userActivation.hasBeenActive;
+      if (!used && d.kind === 'create') { reply(false, 'pk:fallback'); return; }
+      ask({ c: d.kind === 'create' ? 'pkCreate' : 'pkGet', opts: { ...d.opts, active: used } }).then(
         (r) => {
           if (r?.ok) reply(true, r.data);
           else reply(false, r?.error?.startsWith('pk:') ? r.error : 'pk:fallback');

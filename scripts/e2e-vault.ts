@@ -74,6 +74,7 @@ await clickBtn('password'); await sleep(250);
 await clickBtn('Use');
 const used = await page.$eval('#f-pass', (e) => (e as HTMLInputElement).value);
 ok(used.length === 20, 'Use fills the password field', used);
+ok(await page.waitForFunction(() => /20 chars/.test(document.querySelector('label[for=f-pass]')?.parentElement?.textContent ?? ''), { timeout: 5000 }).then(() => true, () => false), 'the editor rates the new password');
 await typeInto('#f-name', 'E2E Login');
 await typeInto('#f-user', 'e2e@example.com');
 await typeInto('#f-totp', 'JBSWY3DPEHPK3PXP');

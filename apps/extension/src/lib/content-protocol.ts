@@ -9,6 +9,8 @@ export interface PkCreateOpts {
 }
 export interface PkGetOpts {
   id: string; rpId: string | null; challenge: string; allow: string[]; userVerification: string | null; conditional: boolean;
+  /** The user has clicked or typed on the page. Set by the relay, never by the page. */
+  active: boolean;
 }
 
 /**
@@ -43,6 +45,8 @@ export interface CMatch {
   /** Saved for this very host, not just another part of the same domain. */
   exact: boolean;
   host: string; site: string; folder: string; modified: string;
+  /** The website's icon as a data URL, or empty. */
+  icon: string;
 }
 export interface CPending { mode: 'new' | 'update'; host: string; username: string; name: string; existingName: string | null }
 
@@ -73,7 +77,7 @@ function parsePkGet(o: unknown): PkGetOpts | null {
   if (!b64u(m.id, 64) || !m.id || !b64u(m.challenge, 1400) || !idList(m.allow)) return null;
   if (m.rpId !== null && !text(m.rpId, 253)) return null;
   if (m.userVerification !== null && !text(m.userVerification, 20)) return null;
-  return { id: m.id, rpId: m.rpId, challenge: m.challenge, allow: m.allow, userVerification: m.userVerification, conditional: m.conditional === true };
+  return { id: m.id, rpId: m.rpId, challenge: m.challenge, allow: m.allow, userVerification: m.userVerification, conditional: m.conditional === true, active: m.active === true };
 }
 
 export function parseCReq(raw: unknown): CReq | null {

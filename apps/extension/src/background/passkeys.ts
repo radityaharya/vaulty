@@ -17,6 +17,10 @@ interface Active {
   rpName: string; userName: string; windowId: number | null;
   /** The site wants user verification. "preferred" counts too: many sites say that and then refuse a sign-in without it. */
   mustVerify: boolean; verified: boolean;
+  /** Credential ids the site accepts. Empty means any. */
+  allow: string[];
+  /** Credential ids the site already has for this account. It does not want a second one next to them. */
+  exclude: string[];
   settle: (d: Decision) => void; timer: ReturnType<typeof setTimeout>;
 }
 const active = new Map<string, Active>();
@@ -48,13 +52,22 @@ export async function pkAvailable(sender: chrome.runtime.MessageSender): Promise
   try { pageOrigin(sender); await preflight(); return true; } catch { return false; }
 }
 
+/** Null for an id we cannot read, so that one damaged passkey does not hide the others. */
+const wireId = (f: Fido2View): string | null => { try { return credentialIdToWire(f.credentialId); } catch { return null; } };
+const accepted = (allow: string[], f: Fido2View) => !allow.length || allow.includes(wireId(f) ?? '');
+
 const loginsWithPasskeys = async (rpId: string): Promise<{ c: CipherView; f: Fido2View }[]> => {
   const { ciphers } = await session.getVault();
-  return ciphers.flatMap((c) => c.deletedDate || c.decryptError || !c.login ? [] : c.login.fido2Credentials.filter((f) => f.rpId === rpId).map((f) => ({ c, f })));
+  return ciphers.flatMap((c) => c.deletedDate || c.decryptError || !c.login ? [] : c.login.fido2Credentials.filter((f) => f.rpId === rpId && wireId(f) !== null).map((f) => ({ c, f })));
 };
+
+const alreadySaved = async (rpId: string, exclude: string[]) =>
+  exclude.length ? (await loginsWithPasskeys(rpId)).find(({ f }) => exclude.includes(wireId(f) ?? '')) : undefined;
 
 /** Tabs whose last request was turned down, so a page cannot reopen the window in a loop. */
 const refused = new Map<number, number>();
+/** Tabs that opened a window before the user touched the page. That is allowed once, then only after a click or key press. */
+const unprompted = new Set<number>();
 
 async function open(a: Omit<Active, 'settle' | 'timer' | 'windowId' | 'verified'>): Promise<Decision & { verified: boolean }> {
   const tabId = Number(a.pageKey.split(':')[0]);
@@ -86,16 +99,12 @@ export async function pkCreate(o: PkCreateOpts, sender: chrome.runtime.MessageSe
   if (!validRpId(rpId, u.hostname)) throw new Error('pk:SecurityError:The relying party ID is not valid for this origin.');
   if (o.algs.length && !o.algs.includes(-7)) throw new Error(FALLBACK); // we only make ES256 passkeys
 
-  if ((await session.status()) === 'unlocked') {
-    const mine = await loginsWithPasskeys(rpId);
-    if (mine.some(({ f }) => o.exclude.includes(credentialIdToWire(f.credentialId)))) throw new Error('pk:InvalidStateError:A passkey for this account already exists.');
-  }
-
   const key = pageKey(sender, o.id);
   const req = crypto.randomUUID();
-  const d = await open({ req, pageKey: key, kind: 'create', origin: u.origin, url: sender.url!, rpId, rpName: o.rpName, userName: o.user.name, mustVerify: o.userVerification !== 'discouraged' });
+  const d = await open({ req, pageKey: key, kind: 'create', origin: u.origin, url: sender.url!, rpId, rpName: o.rpName, userName: o.user.name, allow: [], exclude: o.exclude, mustVerify: o.userVerification !== 'discouraged' });
   if (d.action === 'fallback') throw new Error(FALLBACK);
   if (d.action !== 'approve') throw notAllowed();
+  if (await alreadySaved(rpId, o.exclude)) throw new Error('pk:InvalidStateError:A passkey for this account already exists.');
 
   const { credential, result } = await createPasskey({
     rpId, rpName: o.rpName || rpId, origin: u.origin, challenge: o.challenge, user: o.user,
@@ -115,18 +124,22 @@ export async function pkGet(o: PkGetOpts, sender: chrome.runtime.MessageSender):
 
   // Locked: we cannot know whether a passkey exists, so ask the user to unlock in the window first.
   if ((await session.status()) === 'unlocked') {
-    const found = (await loginsWithPasskeys(rpId)).filter(({ f }) => !o.allow.length || o.allow.includes(credentialIdToWire(f.credentialId)));
+    const found = (await loginsWithPasskeys(rpId)).filter(({ f }) => accepted(o.allow, f));
     if (!found.length) throw new Error(FALLBACK);
-  }
+  } else if (!o.active) throw new Error(FALLBACK);
+  const tabId = sender.tab?.id ?? -1;
+  if (o.active) unprompted.delete(tabId);
+  else if (unprompted.has(tabId)) throw new Error(FALLBACK);
+  else unprompted.add(tabId);
 
   const req = crypto.randomUUID();
-  const d = await open({ req, pageKey: pageKey(sender, o.id), kind: 'get', origin: u.origin, url: sender.url!, rpId, rpName: rpId, userName: '', mustVerify: o.userVerification !== 'discouraged' });
+  const d = await open({ req, pageKey: pageKey(sender, o.id), kind: 'get', origin: u.origin, url: sender.url!, rpId, rpName: rpId, userName: '', allow: o.allow, exclude: [], mustVerify: o.userVerification !== 'discouraged' });
   if (d.action === 'fallback') throw new Error(FALLBACK);
   if (d.action !== 'approve' || !d.cipherId || !d.credentialId) throw notAllowed();
 
   const hit = (await loginsWithPasskeys(rpId)).find(({ c, f }) => c.id === d.cipherId && f.credentialId === d.credentialId);
   if (hit && !session.isOpen(hit.c)) throw notAllowed();
-  if (!hit || (o.allow.length && !o.allow.includes(credentialIdToWire(hit.f.credentialId)))) throw notAllowed();
+  if (!hit || !accepted(o.allow, hit.f)) throw notAllowed();
   return assertPasskey({ credential: hit.f, rpId, origin: u.origin, challenge: o.challenge, userVerified: d.verified });
 }
 
@@ -142,10 +155,16 @@ export async function pkView(reqId: string): Promise<PkView> {
   const status = await session.status();
   if (status === 'unlocked' && (await session.recentlyVerified())) a.verified = true;
   const base = { kind: a.kind, status, origin: a.origin, rpId: a.rpId, rpName: a.rpName, userName: a.userName, mustVerify: a.mustVerify && !a.verified };
-  if (status !== 'unlocked') return { ...base, choices: [] };
+  if (status !== 'unlocked') return { ...base, choices: [], existing: null };
+  const held = a.kind === 'create' ? await alreadySaved(a.rpId, a.exclude) : undefined;
+  if (held) {
+    const { c, f } = held;
+    return { ...base, choices: [], existing: { id: c.id, credentialId: f.credentialId, label: c.name, sub: f.userDisplayName || f.userName || c.login!.username, isNew: false } };
+  }
   const choices: PkChoice[] = [];
   if (a.kind === 'get') {
     for (const { c, f } of await loginsWithPasskeys(a.rpId)) {
+      if (!accepted(a.allow, f)) continue;
       choices.push({ id: c.id, credentialId: f.credentialId, label: c.name, sub: f.userDisplayName || f.userName || c.login!.username, isNew: false, reprompt: !session.isOpen(c) });
     }
   } else {
@@ -155,7 +174,7 @@ export async function pkView(reqId: string): Promise<PkView> {
       choices.push({ id: c.id, credentialId: null, label: c.name, sub: c.login.username || 'No username', isNew: false, reprompt: !session.isOpen(c) });
     }
   }
-  return { ...base, choices };
+  return { ...base, choices, existing: null };
 }
 
 /** Checks the master password for one request, and opens the chosen item if it asks for it too. */
@@ -170,7 +189,7 @@ export async function pkVerify(reqId: string, cipherId: string | null, password:
 export async function pkDecide(reqId: string, d: Decision) {
   const a = active.get(reqId);
   if (!a) throw new Error('This request has expired');
-  if (d.action === 'approve' && a.mustVerify && !a.verified) throw new Error('Enter your master password first');
+  if (d.action === 'approve' && a.mustVerify && !a.verified && !(a.kind === 'create' && (await alreadySaved(a.rpId, a.exclude)))) throw new Error('Enter your master password first');
   if (d.action === 'approve' && d.cipherId) await session.requireOpen(d.cipherId);
   a.settle(d);
 }
@@ -181,6 +200,7 @@ export function registerPasskeyListeners() {
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
     refused.delete(tabId);
+    unprompted.delete(tabId);
     for (const a of active.values()) if (a.pageKey.startsWith(`${tabId}:`)) a.settle({ action: 'cancel', cipherId: null, credentialId: null });
   });
 }

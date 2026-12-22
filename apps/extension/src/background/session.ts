@@ -10,6 +10,7 @@ import { generateTotp } from '@vaulty/core/totp';
 import { duoToken, webauthnToken } from './twofactor';
 import { decryptString } from '@vaulty/core/crypto';
 import { assessRisk } from '@vaulty/core/risk';
+import { hostsOf } from '@/lib/hosts';
 import type { CipherInput, HealthData, ListData, TotpInfo } from '@/lib/messages';
 import type { CipherView, Fido2View, VaultView, WireCipher, WireSync } from '@vaulty/core/vault/types';
 import {
@@ -257,8 +258,20 @@ class SessionManager {
     this.pending = null;
     await this.lock();
     // keep deviceId + settings; drop account, cache
-    await removeLocal('account', 'sync', 'syncedAt', 'usage');
+    await removeLocal('account', 'sync', 'syncedAt', 'usage', 'icons');
     await this.publish('loggedOut');
+  }
+
+  /** Encrypts local data that is not part of the vault with the user key. */
+  async seal(text: string): Promise<string> {
+    await this.restore();
+    if (!this.userKey) throw new Error('Vault is locked');
+    return encryptString(text, this.userKey);
+  }
+  async unseal(sealed: string): Promise<string> {
+    await this.restore();
+    if (!this.userKey) throw new Error('Vault is locked');
+    return decryptString(sealed, this.userKey);
   }
 
   // ---------- locking ----------
@@ -479,11 +492,10 @@ class SessionManager {
 
   async getList(): Promise<ListData> {
     const v = await this.getVault();
-    const hostOf = (u: string) => { try { return new URL(u.includes('://') ? u : `https://${u}`).hostname; } catch { return ''; } };
     return {
       items: v.ciphers.map((c) => ({
         id: c.id, type: c.type, name: c.name, username: c.login?.username ?? '', hint: c.reprompt === 1 ? '' : cardHint(c),
-        hosts: (c.login?.uris ?? []).map((u) => hostOf(u.uri)).filter(Boolean),
+        hosts: hostsOf(c.login?.uris),
         folderId: c.folderId, organizationId: c.organizationId, collectionIds: c.collectionIds,
         favorite: c.favorite, deleted: !!c.deletedDate, hasTotp: !!c.login?.totp, revised: c.revisionDate,
         reprompt: c.reprompt === 1, failed: !!c.decryptError,
@@ -849,7 +861,7 @@ class SessionManager {
         const r = byId.get(c.id);
         const other = owners.get(c.login!.password)!.find((x) => x !== c.id);
         return {
-          id: c.id, name: c.name, username: c.login!.username ?? '',
+          id: c.id, name: c.name, hosts: hostsOf(c.login!.uris), username: c.login!.username ?? '',
           strength: r?.strength ?? 0, reuse: r?.reuse ?? 1, reusedWith: other ? nameOf.get(other) ?? null : null,
           exposed: r?.exposed ?? null, hasTotp: !!c.login!.totp,
         };
@@ -871,7 +883,7 @@ class SessionManager {
       username = c?.login?.username;
     }
     if (!pw) return 0;
-    return (await assessRisk([{ id: id ?? 'candidate', password: pw, username }], false))[0]?.strength ?? 0;
+    return (await assessRisk([{ id: id ?? '00000000-0000-0000-0000-000000000000', password: pw, username }], false))[0]?.strength ?? 0;
   }
 
   /** For tests/diagnostics only: never exposes secrets. */

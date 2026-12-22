@@ -10,7 +10,7 @@ const ago = (at: number) => {
   return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} d ago`;
 };
 
-export function SyncStatus() {
+export function SyncStatus({ short }: { short?: boolean }) {
   const qc = useQueryClient();
   const { data } = useQuery(statusQ);
   const [busy, setBusy] = useState(false);
@@ -25,9 +25,9 @@ export function SyncStatus() {
   }
   return (
     <button type="button" aria-label="Sync now" title={error ?? 'Click to sync now'} disabled={busy} onClick={() => void sync()}
-      className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
-      <span aria-hidden className={cn('size-1.5 rounded-full', busy ? 'animate-pulse bg-muted-foreground' : error ? 'bg-destructive' : old ? 'bg-star' : 'bg-success')} />
-      {busy ? 'Syncing' : error ? 'Sync failed' : `Synced ${ago(at)}`}
+      className="flex h-7 min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+      <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', busy ? 'animate-pulse bg-muted-foreground' : error ? 'bg-destructive' : old ? 'bg-star' : 'bg-success')} />
+      <span className="truncate">{busy ? 'Syncing' : error ? 'Sync failed' : short ? ago(at) : `Synced ${ago(at)}`}</span>
     </button>
   );
 }

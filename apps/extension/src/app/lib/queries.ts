@@ -16,6 +16,7 @@ export const cipherQ = (id: string) =>
 /** Logins matching the active tab. Refetched each time a surface mounts and on tab changes. */
 export const siteQ = queryOptions({ queryKey: ['site'], queryFn: () => send<SiteMatches>({ t: 'siteMatches' }), staleTime: 0 });
 export const usageQ = queryOptions({ queryKey: ['usage'], queryFn: () => send<Usage>({ t: 'usage' }) });
+export const iconsQ = queryOptions({ queryKey: ['icons'], queryFn: () => send<Record<string, string>>({ t: 'icons' }) });
 /** The last health result, if any. Running the check takes seconds on a big vault, so only the Health screen does. */
 export const cachedHealthQ = queryOptions({ queryKey: ['health', 'cached'], queryFn: () => send<HealthData | null>({ t: 'health', exposed: false, cached: true }) });
 export const healthQ = (exposed: boolean) =>
@@ -33,8 +34,11 @@ export function startLiveSync() {
       void queryClient.invalidateQueries({ queryKey: ['status'] });
     } else if (area === 'session' && ('status' in changes || 'vaultVersion' in changes)) {
       void queryClient.invalidateQueries();
+    } else if (area === 'session' && 'iconsAt' in changes) {
+      void queryClient.invalidateQueries({ queryKey: ['icons'] });
     } else if (area === 'local' && 'settings' in changes) {
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
+      void queryClient.invalidateQueries({ queryKey: ['icons'] });
     }
   };
   const onTab = () => void queryClient.invalidateQueries({ queryKey: ['site'] });

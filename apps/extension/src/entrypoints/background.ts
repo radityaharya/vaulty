@@ -2,6 +2,7 @@ import { session } from '@/background/session';
 import { pkDecide, pkVerify, pkView, registerPasskeyListeners } from '@/background/passkeys';
 import { registerTwoFactorListeners, tfResult, tfView } from '@/background/twofactor';
 import { flushClipboard, scheduleClipboardClear } from '@/background/clipboard';
+import { forgetIcons, siteIcons } from '@/background/icons';
 import { handleContent, matching } from '@/background/content-api';
 import { parseCReq, type BgToContent } from '@/lib/content-protocol';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
@@ -83,6 +84,7 @@ async function handle(req: Req): Promise<unknown> {
       return { host: new URL(url).hostname.replace(/^www\./, ''), ids: (await matching(url)).map((c) => c.id) };
     }
     case 'usage': return (await getLocal('usage')) ?? {};
+    case 'icons': return siteIcons();
     case 'used': return session.recordUse(req.id);
     case 'fillTab': {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -120,6 +122,7 @@ async function handle(req: Req): Promise<unknown> {
         patch.serverUrl = u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/$/, ''));
       }
       await setLocal('settings', { ...(await getSettings()), ...patch });
+      if (patch.siteIcons === false) await forgetIcons(true);
       if ('lockTimeoutMin' in patch) await session.touch();
       return getSettings();
     }
@@ -172,7 +175,7 @@ export default defineBackground(() => {
     if (area === 'local' && c.settings) { void applySurface(); void announce(); }
     if (area === 'session' && c.status && c.status.newValue !== c.status.oldValue) {
       void announce();
-      if (c.status.newValue !== 'unlocked') void flushClipboard();
+      if (c.status.newValue !== 'unlocked') { void flushClipboard(); void forgetIcons(c.status.newValue === 'loggedOut'); }
     }
   });
 

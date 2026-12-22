@@ -35,7 +35,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 function Row({ item, detail, bad, action, onClick }: { item: HealthItem; detail: string; bad?: boolean; action: string; onClick: () => void }) {
   return (
     <div data-testid="health-row" className="flex items-center gap-[11px] rounded-lg p-2">
-      <ItemIcon type={1} name={item.name} />
+      <ItemIcon type={1} name={item.name} hosts={item.hosts} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold">{item.name}</div>
         <div className={cn('truncate text-xs', bad ? 'text-destructive-text' : 'text-muted-foreground')}>{detail}</div>

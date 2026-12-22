@@ -103,6 +103,39 @@ function Choices({ view }: { view: PkView }) {
   );
 }
 
+/** The site already has a passkey from this vault, so it would turn a second one down. */
+function AlreadySaved({ view, item }: { view: PkView; item: PkChoice }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setReady(true), 600); return () => clearTimeout(t); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') void decide('cancel'); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <section aria-label="Passkey already saved" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-start gap-3">
+        <span aria-hidden className="flex size-11 shrink-0 -rotate-6 items-center justify-center rounded-[13px] bg-brand text-brand-foreground"><Fingerprint className="size-5" /></span>
+        <div className="min-w-0 flex-1">
+          <h1 className="mt-0.5 font-display text-lg font-bold leading-tight">You already have this passkey</h1>
+          <p className="mt-[3px] text-sm text-muted-foreground"><span data-testid="pk-origin">{view.rpId}</span> allows one per vault</p>
+        </div>
+      </div>
+      <div data-testid="pk-existing" className="mt-4 flex min-h-12 items-center gap-3 rounded-xl border border-border bg-card p-3">
+        <ItemTile type="login" name={item.label} emphasis size="sm" className="size-8" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{item.label}</span>
+          <span className="block truncate text-xs text-muted-foreground">{item.sub}</span>
+        </span>
+      </div>
+      <p className="mt-3 text-sm text-muted-foreground">Use it the next time you sign in. To replace it, remove it from your account on the site first, then add a new one.</p>
+      <Button size="lg" className="mt-4 w-full" disabled={!ready} onClick={() => void decide('approve')} data-testid="pk-approve">OK</Button>
+      <Button variant="ghost" size="sm" className="mt-1.5 self-center font-medium text-muted-foreground" onClick={() => void decide('fallback')} title="Hand this request to Chrome instead">Use browser instead</Button>
+      <p className="mt-2 text-center text-2xs text-muted-foreground">Requested by <span data-testid="pk-full-origin">{view.origin}</span></p>
+    </section>
+  );
+}
+
 function Body() {
   const qc = useQueryClient();
   const settings = useQuery(settingsQ);
@@ -117,7 +150,7 @@ function Body() {
   const v = q.data;
   if (v.status === 'locked') return <div className="h-full overflow-auto"><Unlock /></div>;
   if (v.status === 'loggedOut') return <div className="h-full overflow-auto"><Login /></div>;
-  return <div className="animate-in-fast flex h-full flex-col p-4"><Choices view={v} /></div>;
+  return <div className="animate-in-fast flex h-full flex-col p-4">{v.existing ? <AlreadySaved view={v} item={v.existing} /> : <Choices view={v} />}</div>;
 }
 
 export function PasskeyApp() {

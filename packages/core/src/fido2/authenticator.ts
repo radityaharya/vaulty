@@ -37,8 +37,8 @@ export function bytesToGuid(b: Uint8Array): string {
 }
 const isGuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
-/** The raw credential id as the relying party sees it (base64url). */
-export const credentialIdToWire = (stored: string) => toB64Url(isGuid(stored) ? guidToBytes(stored) : fromB64(stored));
+/** The raw credential id as the relying party sees it (base64url). Ids that are not GUIDs are stored with a "b64." prefix. */
+export const credentialIdToWire = (stored: string) => toB64Url(isGuid(stored) ? guidToBytes(stored) : fromB64(stored.replace(/^b64\./, '')));
 
 function rawToDer(sig: Uint8Array): Uint8Array {
   const int = (b: Uint8Array) => {

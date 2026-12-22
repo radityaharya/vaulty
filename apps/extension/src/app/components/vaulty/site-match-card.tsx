@@ -8,6 +8,7 @@ interface SiteMatchCardProps {
   name: string
   username: string
   favorite?: boolean
+  icon?: string
   totp?: string
   remaining?: number
   onOpen: () => void
@@ -17,7 +18,7 @@ interface SiteMatchCardProps {
 }
 
 /** The lime card at the top of the popup: "the thing you came for". One per screen. */
-export function SiteMatchCard({ host, matches, name, username, favorite, totp, remaining = 0, onOpen, onFill, onCopyPassword, onCopyCode }: SiteMatchCardProps) {
+export function SiteMatchCard({ host, matches, name, username, favorite, icon, totp, remaining = 0, onOpen, onFill, onCopyPassword, onCopyCode }: SiteMatchCardProps) {
   return (
     <section aria-label="Matching login" className="shrink-0 rounded-xl bg-brand p-3 text-brand-foreground">
       <div className="mb-2.5 flex items-center justify-between text-xs font-semibold">
@@ -25,7 +26,7 @@ export function SiteMatchCard({ host, matches, name, username, favorite, totp, r
         <span className="font-medium text-brand-foreground-muted">{matches} match{matches === 1 ? "" : "es"}</span>
       </div>
       <div className="flex items-center gap-[11px]">
-        <ItemTile type="login" name={name} emphasis className="size-10 text-lg" />
+        <ItemTile type="login" name={name} icon={icon} emphasis className="size-10 text-lg" />
         <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
           <div className="flex items-center gap-1.5 text-base font-semibold">{name}{favorite && <Star className="size-3 fill-current" aria-label="Favorite" />}</div>
           <div className="truncate text-xs text-brand-foreground-muted">{username}</div>

@@ -32,6 +32,7 @@ export type Req =
   | { t: 'fillTab'; id: string }
   | { t: 'siteMatches' }
   | { t: 'usage' }
+  | { t: 'icons' }
   | { t: 'used'; id: string }
   | { t: 'clipboardClear'; sec: number }
   | { t: 'saveCipher'; cipher: CipherInput }
@@ -72,6 +73,8 @@ export interface PkChoice { id: string; credentialId: string | null; label: stri
 export interface PkView {
   kind: 'create' | 'get'; status: Status; origin: string; rpId: string; rpName: string;
   userName: string; mustVerify: boolean; choices: PkChoice[];
+  /** Set when the site asks for a new passkey but already knows one in this vault. */
+  existing: PkChoice | null;
 }
 
 export interface TotpInfo { code: string; period: number; expiresAt: number; steam: boolean }
@@ -106,7 +109,7 @@ export interface ListData {
   syncedAt: number;
 }
 
-export interface HealthItem { id: string; name: string; username: string; strength: number; reuse: number; reusedWith: string | null; exposed: number | null; hasTotp: boolean }
+export interface HealthItem { id: string; name: string; hosts: string[]; username: string; strength: number; reuse: number; reusedWith: string | null; exposed: number | null; hasTotp: boolean }
 export interface HealthData { items: HealthItem[]; checkedExposed: boolean; checkedAt: number }
 
 /** Item id to the time it was last filled or copied from. Kept on this device only. */
@@ -201,7 +204,7 @@ export function parseReq(raw: unknown): Req | null {
   const m = raw as Record<string, unknown>;
   switch (m.t) {
     case 'status': case 'sendEmailCode': case 'cancelLogin': case 'tfWebauthnRequest': case 'lock': case 'logout':
-    case 'sync': case 'uriRepairCount': case 'repairUris': case 'list': case 'touch': case 'getSettings': case 'summary': case 'siteMatches': case 'usage':
+    case 'sync': case 'uriRepairCount': case 'repairUris': case 'list': case 'touch': case 'getSettings': case 'summary': case 'siteMatches': case 'usage': case 'icons':
       return { t: m.t } as Req;
     case 'health': return typeof m.exposed === 'boolean' ? { t: 'health', exposed: m.exposed, cached: m.cached === true } : null;
     case 'strength': {

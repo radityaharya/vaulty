@@ -152,6 +152,18 @@ await page.waitForSelector('[aria-label="Item details"] h2');
 const right = () => page.$eval('[aria-label="Item details"] h2', (e) => e.textContent).catch(() => null);
 const shows = async (name: string | null) => { for (let i = 0; i < 20 && (await right()) !== name; i++) await sleep(100); return (await right()) === name; };
 ok((await page.evaluate(() => document.body.offsetWidth)) === 760 && !!(await page.$('[aria-label="Items"]')), 'two panels: 760px, list and item together');
+const footer = await page.evaluate(async () => {
+  const { syncedAt } = await chrome.storage.local.get('syncedAt');
+  await chrome.storage.local.set({ syncedAt: Date.now() - 59 * 60_000 });
+  await chrome.storage.session.set({ syncedAt: Date.now() });
+  await new Promise((r) => setTimeout(r, 500));
+  const f = document.querySelector('[aria-label="Items"] footer')!, edge = f.getBoundingClientRect().right;
+  const out = { text: f.textContent, over: [...f.querySelectorAll('button, kbd')].filter((e) => e.getBoundingClientRect().right > edge).length };
+  await chrome.storage.local.set({ syncedAt });
+  await chrome.storage.session.set({ syncedAt: Date.now() });
+  return out;
+});
+ok(footer.over === 0 && /59 min/.test(footer.text ?? ''), 'two panels: the footer buttons fit beside a long sync time', footer);
 ok(await shows(await active()), 'two panels: shows the highlighted item', [await right(), await active()]);
 await page.focus('input[role=combobox]'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
 ok(await shows(await active()), 'two panels: arrows change the item', [await right(), await active()]);

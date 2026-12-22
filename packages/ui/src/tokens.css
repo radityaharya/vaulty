@@ -25,6 +25,7 @@
   --brand-text: #486100;          /* lime-flavoured text and links · 6.3:1 */
   --brand-on-primary: #C9F25D;    /* lime details inside ink buttons */
   --tile: #16140F;                /* dark item tiles */
+  --icon-plate: #FFFFFF;          /* behind website icons, light in both themes because many are dark */
   --brand-foreground-muted: #2E3A10; /* quieter line on lime, both themes */
 
   --night: #16140F;               /* blocks that stay dark in both themes: rail, toast, generator */

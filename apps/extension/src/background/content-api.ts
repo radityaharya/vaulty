@@ -3,6 +3,8 @@ import { pkAbort, pkAvailable, pkCreate, pkGet } from './passkeys';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { generatePassword, DEFAULT_PASSWORD } from '@vaulty/core/generator';
 import { generateTotp } from '@vaulty/core/totp';
+import { siteIcons } from './icons';
+import { hostsOf } from '@/lib/hosts';
 import { writeClipboard } from './clipboard';
 import { anyMatches, isFillable, sameHost, sameSite, siteName, uriMatches } from '@/lib/match';
 import { getLocal, getSession, getSettings, removeSession, setLocal, setSession, type PendingSave } from '@/lib/storage';
@@ -75,6 +77,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
       const all = await matching(url);
       const list = req.kind === 'otp' ? all.filter((c) => !!c.login?.totp) : all;
       const folders = new Map((await session.getVault()).folders.map((f) => [f.id, f.name]));
+      const icons = await siteIcons();
       return list.map((c): CMatch => {
         const uris = c.login!.uris;
         const here = uris.find((u) => sameHost(u, url));
@@ -83,6 +86,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
           id: c.id, name: c.name, username: c.login!.username, hasPassword: !!c.login!.password, hasTotp: !!c.login!.totp, reprompt: !session.isOpen(c),
           exact: !!here, host: shown.replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, ''), site: siteName(url),
           folder: (c.folderId && folders.get(c.folderId)) || '', modified: c.revisionDate,
+          icon: hostsOf(uris).map((h) => icons[h]).find(Boolean) ?? '',
         };
       });
     }

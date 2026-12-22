@@ -20,6 +20,7 @@ import { overlayOpen } from '../lib/overlay';
 import { byName, makeRank, sections } from '../lib/rank';
 import { TYPE_SCOPES, applyScope, scopeCounts, scopeLabel, type Scope } from '../lib/search';
 import { isPopup, openManager } from '../lib/surface';
+import { useSiteIcon } from '../lib/site-icons';
 import { useSettings } from '../lib/use-settings';
 import { useTwoPane } from '../lib/use-two-pane';
 import { getPlace, setPlace, setScope, useScope } from '../lib/ui-store';
@@ -59,7 +60,7 @@ const Row = memo(function Row({ item, id, top, first, last, active, risk, onSite
       className={cn('absolute inset-x-3 top-0 flex cursor-default items-center gap-3 border-x border-border bg-card px-2.5',
         first && 'rounded-t-xl border-t', last ? 'rounded-b-xl border-b' : 'border-b border-b-border/60',
         active ? 'z-10 rounded-lg bg-muted shadow-[inset_0_0_0_1.5px_var(--foreground)]' : hover && 'bg-[color-mix(in_srgb,var(--muted)_45%,var(--card))]')}>
-      <ItemIcon type={item.type} name={item.name} />
+      <ItemIcon type={item.type} name={item.name} hosts={item.hosts} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1 text-sm font-semibold">
           <span data-testid="row-name" className="truncate">{item.name}</span>
@@ -81,10 +82,11 @@ const Row = memo(function Row({ item, id, top, first, last, active, risk, onSite
 });
 
 function Hero({ item, host, matches, active, onRun }: { item: ListItem; host: string; matches: number; active: boolean; onRun: Run }) {
+  const icon = useSiteIcon(item.hosts);
   const { info, remaining } = useTotp(item.hasTotp && !item.reprompt ? item.id : null);
   return (
     <div className={cn('rounded-xl', active && 'shadow-[0_0_0_2px_var(--background),0_0_0_3.5px_var(--foreground)]')}>
-      <SiteMatchCard host={host} matches={matches} name={item.name} username={item.username} favorite={item.favorite} totp={info?.code} remaining={remaining}
+      <SiteMatchCard host={host} matches={matches} name={item.name} username={item.username} favorite={item.favorite} icon={icon} totp={info?.code} remaining={remaining}
         onOpen={() => onRun('open', item)} onFill={() => onRun('fill', item)} onCopyPassword={() => onRun('password', item)} onCopyCode={() => onRun('code', item)} />
     </div>
   );
@@ -325,8 +327,8 @@ export function Launcher() {
       )}
 
       <footer className="flex h-11 shrink-0 items-center gap-1.5 border-t border-border bg-panel pl-3 pr-2">
-        <Brand size={22} className="rounded-xs" />
-        <SyncStatus />
+        <Brand size={22} className="shrink-0 rounded-xs" />
+        <SyncStatus short={two} />
         <span className="flex-1" />
         {target && (
           <>

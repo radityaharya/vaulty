@@ -58,6 +58,7 @@ Not built: card and identity autofill, vault export, PIN unlock, SSO, Sends, org
 - Nothing is filled into sandboxed frames or frames from another site. Logins saved for https are not filled on http pages.
 - Items marked "ask for master password" are sent to the UI without their secrets until the background has checked the password.
 - Passkeys report user verification only if the master password was typed in the last 15 minutes. Otherwise Vaulty asks for it, unless the site says it is not needed.
+- Website icons come from your own Vaultwarden, which looks them up on the web. Vaulty asks for hostnames only, never follows a redirect to another icon service, skips private names and addresses, and keeps the icons encrypted with your user key. Settings → Appearance turns them off and deletes them.
 - The breach check is off by default. When on, only the first 5 characters of each password's SHA-1 hash go to haveibeenpwned.com.
 
 ## Build
@@ -88,7 +89,7 @@ Every suite drives a real Chrome with the unpacked extension against a local Vau
 
 ```sh
 docker run -d --name vw-test -p 8080:80 -e DOMAIN=http://localhost:8080 -e SIGNUPS_ALLOWED=true \
-  -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 vaultwarden/server:1.38.0
+  -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 -e UNAUTHENTICATED_RATELIMIT_SECONDS=1 -e UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000 vaultwarden/server:1.38.0
 cd apps/extension
 bun ../../scripts/seed.ts        # throwaway account with TOTP 2FA -> scripts/.seed.json (gitignored)
 bun ../../scripts/seed-vault.ts  # sample items
@@ -97,7 +98,7 @@ bun ../../scripts/test-fido2.ts  # passkey signatures verified by @simplewebauth
 cd ../.. && bun scripts/run-e2e.ts   # every browser suite, in order
 ```
 
-`run-e2e.ts` takes `--only=name,name` and `--skip=name,name`. The suites are `e2e-session`, `e2e-v2` (needs Vaultwarden 1.38.0), `e2e-popup`, `e2e-vault`, `e2e-flow` (684 items), `e2e-autofill`, `e2e-hostile` (the page is the attacker), `e2e-page-prompts`, `e2e-passkeys`, `e2e-options`, `e2e-attachments` and `e2e-twofactor`, which resets a second Vaultwarden with mock Yubico and SMTP servers (needs docker and openssl). `e2e-passkeys-web` talks to webauthn.io and is run by hand. `bun scripts/screenshots.ts` regenerates `docs/screenshots`. Set `CHROME_PATH` if Chrome is not at `/usr/bin/google-chrome`.
+`run-e2e.ts` takes `--only=name,name` and `--skip=name,name`. The suites are `e2e-session`, `e2e-icons`, `e2e-passkeys-synced`, `e2e-v2` (needs Vaultwarden 1.38.0), `e2e-popup`, `e2e-vault`, `e2e-flow` (684 items), `e2e-autofill`, `e2e-hostile` (the page is the attacker), `e2e-page-prompts`, `e2e-passkeys`, `e2e-options`, `e2e-attachments` and `e2e-twofactor`, which resets a second Vaultwarden with mock Yubico and SMTP servers (needs docker and openssl). `e2e-passkeys-web` talks to webauthn.io and is run by hand. `bun scripts/screenshots.ts` regenerates `docs/screenshots`. Set `CHROME_PATH` if Chrome is not at `/usr/bin/google-chrome`.
 
 ## Releases
 

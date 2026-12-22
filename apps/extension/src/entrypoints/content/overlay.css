@@ -58,6 +58,9 @@
 .avatar.icon { background: var(--secondary); color: var(--secondary-foreground); }
 .text { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.root .name:has(b) { font-weight: 500; }
+.root .text b { font-weight: 600; color: var(--foreground); }
+.root .row[aria-selected="true"] .text b { color: inherit; }
 .sub { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: var(--secondary); color: var(--muted-foreground); flex: none; }
 .sep { height: 1px; background: var(--border); margin: 4px 2px; }

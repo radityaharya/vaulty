@@ -4,6 +4,7 @@ import { h, icon } from './dom';
 import type { BgToContent, CMatch, CPending, CReq, CState } from '@/lib/content-protocol';
 import { parseBgToContent } from '@/lib/content-protocol';
 import type { TotpInfo } from '@/lib/messages';
+import { monogram } from '@/app/lib/monogram';
 
 type R<T> = { ok: boolean; data?: T; error?: string };
 
@@ -115,11 +116,15 @@ export default defineContentScript({
     let rows: { el: HTMLElement; pick: () => void }[] = [];
     let menuVisible = async () => false;
     let selected = -1;
+    /** What the user typed in the username field since focusing it. Text that was already there does not filter. */
+    let query = '';
+    let dismissed = false;
+    let opening = 0;
     let raf = 0;
 
-    const closeMenu = () => { menu?.remove(); menu = null; rows = []; selected = -1; anchor?.removeAttribute('aria-expanded'); };
+    const closeMenu = () => { opening++; menu?.remove(); menu = null; rows = []; selected = -1; anchor?.removeAttribute('aria-expanded'); };
     const removeTrigger = () => { trigger?.remove(); trigger = null; };
-    const hideAll = () => { closeMenu(); removeTrigger(); anchor = null; kind = null; };
+    const hideAll = () => { closeMenu(); removeTrigger(); anchor = null; kind = null; query = ''; dismissed = false; };
 
     function place() {
       if (!anchor) return;
@@ -149,12 +154,21 @@ export default defineContentScript({
       rows[selected]?.el.scrollIntoView({ block: 'nearest' });
     }
 
+    /** The text with the typed part in bold. */
+    const marked = (cls: string, text: string) => {
+      const el = h('span', cls);
+      const i = query ? text.toLowerCase().indexOf(query) : -1;
+      if (i < 0) el.append(text);
+      else el.append(text.slice(0, i), h('b', undefined, text.slice(i, i + query.length)), text.slice(i + query.length));
+      return el;
+    };
+
     const row = (avatar: Node, title: string, sub: string, onPick: () => void, badge?: string) => {
       const b = h('button', 'row', undefined, { type: 'button', role: 'option', 'aria-selected': 'false' });
       const av = h('span', avatar instanceof SVGElement ? 'avatar icon' : 'avatar');
       av.append(avatar);
       const text = h('span', 'text');
-      text.append(h('span', 'name', title), h('span', 'sub', sub));
+      text.append(marked('name', title), marked('sub', sub));
       b.append(av, text);
       if (badge) b.append(h('span', 'badge', badge));
       b.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the page's field
@@ -167,33 +181,37 @@ export default defineContentScript({
 
     async function openMenu() {
       if (!anchor || !kind) return;
-      const a = anchor, k = kind;
-      let state: CState;
+      const a = anchor, k = kind, turn = ++opening;
+      let state: CState, matches: CMatch[] = [];
       try { state = await call<CState>({ c: 'state' }); } catch { return; }
-      if (a !== anchor) return;
+      if (state.status === 'unlocked') {
+        try { matches = await call<CMatch[]>({ c: 'matches', kind: k === 'otp' ? 'otp' : 'login' }); } catch { /* shown as empty */ }
+      }
+      if (a !== anchor || turn !== opening) return;
       theme = state.theme; applyTheme(theme);
       if (!state.autofillMenu || state.status === 'loggedOut') return;
+      if (query) {
+        matches = matches.filter((x) => x.name.toLowerCase().includes(query) || x.username.toLowerCase().includes(query));
+        if (!matches.length) { closeMenu(); return; } // a new account or a locked vault: stay out of the way while typing
+      }
 
       useFonts();
-      closeMenu();
-      rows = [];
-      const m = h('div', 'menu', undefined, { role: 'listbox', 'aria-label': 'Vaulty' });
-      menu = m;
+      // The same element is kept while filtering: it does not animate again and Chrome keeps reporting it as visible.
+      const m = menu ?? h('div', 'menu', undefined, { role: 'listbox', 'aria-label': 'Vaulty' });
+      m.replaceChildren(); rows = []; selected = -1;
       a.setAttribute('aria-expanded', 'true');
 
       if (state.status === 'locked') {
         m.append(row(icon('lock'), 'Vaulty is locked', 'Unlock to fill this page', () => { void call({ c: 'openVault' }).catch(() => {}); closeMenu(); }));
       } else {
-        let matches: CMatch[] = [];
-        try { matches = await call<CMatch[]>({ c: 'matches', kind: k === 'otp' ? 'otp' : 'login' }); } catch { /* shown as empty */ }
-        if (a !== anchor || menu !== m) return;
         const newPw = k === 'password' && a.autocomplete === 'new-password';
         const genRow = () => row(icon('wand-sparkles'), 'Generate password', 'Fill a strong, unique password', () => void generate());
         if (newPw) { m.append(genRow()); if (matches.length) m.append(h('div', 'sep')); }
-        if (matches.length) m.append(h('div', 'head', k === 'otp' ? 'One-time codes' : 'Logins for this site'));
+        if (matches.length) m.append(h('div', 'head', k === 'otp' ? 'One-time codes' : 'Log in as…'));
         for (const x of matches) {
           const sub = k === 'otp' ? 'Fill one-time code' : x.username || 'No username';
-          m.append(row(document.createTextNode(x.name.slice(0, 1).toUpperCase() || '?'), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : undefined));
+          const letter = monogram(x.name);
+          m.append(row(letter ? document.createTextNode(letter) : icon('key-round'), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : undefined));
         }
         if (!matches.length && !newPw) {
           const e = h('div', 'empty');
@@ -205,9 +223,13 @@ export default defineContentScript({
           m.append(genRow());
         }
       }
-      root.append(m);
-      menuVisible = watchVisible(m);
-      m.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+      if (!menu) {
+        menu = m;
+        root.append(m);
+        menuVisible = watchVisible(m);
+        m.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+      }
+      m.scrollTop = 0;
       place();
     }
 
@@ -257,7 +279,11 @@ export default defineContentScript({
       trigger = h('button', status === 'locked' ? 'trigger locked' : 'trigger', undefined, { type: 'button', 'aria-label': 'Open Vaulty autofill menu', tabindex: '-1' });
       trigger.append(icon('keyhole'));
       trigger.addEventListener('mousedown', (e) => e.preventDefault());
-      trigger.addEventListener('click', (e) => e.isTrusted && (menu ? closeMenu() : void openMenu()));
+      trigger.addEventListener('click', (e) => {
+        if (!e.isTrusted) return;
+        if (menu) { closeMenu(); return; }
+        query = ''; void openMenu(); // the button always shows every login
+      });
       root.append(trigger);
       place();
       if (autoOpen) void openMenu();
@@ -278,7 +304,7 @@ export default defineContentScript({
       if (e.key === 'ArrowDown') { e.preventDefault(); select(selected + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); select(selected - 1); }
       else if (e.key === 'Enter' && selected >= 0) { e.preventDefault(); e.stopPropagation(); rows[selected]?.pick(); }
-      else if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); }
+      else if (e.key === 'Escape') { e.stopPropagation(); dismissed = true; closeMenu(); }
       else if (e.key === 'Tab') closeMenu();
     }, true);
 
@@ -290,7 +316,11 @@ export default defineContentScript({
     }, true);
 
     document.addEventListener('input', (e) => {
-      if (menu && anchor && e.composedPath()[0] === anchor && anchor.value.length > 0 && kind !== 'otp') closeMenu();
+      if (!anchor || e.composedPath()[0] !== anchor || kind === 'otp') return;
+      if (kind === 'username' && e.isTrusted) {
+        query = anchor.value.trim().toLowerCase();
+        if (!dismissed) void openMenu();
+      } else if (anchor.value.length > 0) closeMenu();
     }, true);
 
     // Re-open via keyboard when the field is already focused (Ctrl+Shift+L, context menu).

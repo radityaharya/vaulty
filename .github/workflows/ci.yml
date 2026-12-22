@@ -61,7 +61,7 @@ jobs:
           docker run -d --name vw-test -p 8080:80 -v "$RUNNER_TEMP/vw-data:/data" \
             -e DOMAIN=http://localhost:8080 -e SIGNUPS_ALLOWED=true \
             -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 \
-            vaultwarden/server:1.37.5
+            vaultwarden/server:1.38.0
           for i in $(seq 1 60); do curl -sf http://localhost:8080/alive >/dev/null && exit 0; sleep 1; done
           echo "Vaultwarden did not come up" >&2; docker logs vw-test; exit 1
       - name: Seed test account and vault

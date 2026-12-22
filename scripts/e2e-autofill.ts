@@ -124,6 +124,47 @@ for (const n of ['smallRoot', 'bigRoot'] as SiteName[]) {
   await pg.close();
 }
 
+// typing in the username field filters the menu, with the typed part in bold
+{
+  for (const [name, username] of [['E2E mail', 'rad@example.com'], ['E2E radio', 'someone@else.com']]) await send(ext, { t: 'saveCipher', cipher: {
+    id: null, type: 1, name, notes: '', folderId: null, organizationId: null, collectionIds: [], favorite: false, reprompt: 0, fields: [],
+    login: { username, password: `pw-${name}`, totp: '', uris: [{ uri: origin('normal'), match: null }] },
+  } });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 700, height: 420 });
+  await page.goto(`${origin('normal')}/`);
+  await page.focus('#u');
+  const cdp = await page.createCDPSession(); await cdp.send('DOM.enable');
+  const look = async () => {
+    await sleep(350);
+    const m = await shadowNode(cdp, 'menu'); if (!m) return null;
+    const { object } = await cdp.send('DOM.resolveNode', { nodeId: m });
+    return (await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId!, returnByValue: true, functionDeclaration: `function(){return {rows:[...this.querySelectorAll('.row .name')].map(e=>e.textContent),bold:[...this.querySelectorAll('b')].map(e=>e.textContent)}}` })).result.value as { rows: string[]; bold: string[] };
+  };
+  const clear = async () => { for (const _ of await page.$eval('#u', (e) => (e as HTMLInputElement).value)) await page.keyboard.press('Backspace'); };
+  await menuFor(page, cdp);
+  ok((await look())?.rows.length === 3, 'all three logins are offered before typing', await look());
+  await page.keyboard.type('RAD');
+  const some = await look();
+  ok(some?.rows.join() === 'E2E mail,E2E radio' && some.bold.join() === 'rad,rad', 'typing keeps the logins whose name or username contains it, in bold', some);
+  writeFileSync(`${OUT}inline-menu-search.png`, (await page.screenshot({ clip: { x: 0, y: 0, width: 700, height: 420 }, type: 'png' })) as Uint8Array);
+  await page.keyboard.type('zzz');
+  ok((await look()) === null, 'the menu goes away when nothing matches');
+  await clear();
+  ok((await look())?.rows.length === 3, 'and comes back with every login when the text is removed');
+  await page.keyboard.type('radio', { delay: 15 }); await look();
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(400);
+  const got = await page.evaluate(() => ['u', 'p'].map((i) => (document.getElementById(i) as HTMLInputElement).value).join());
+  ok(got === 'someone@else.com,pw-E2E radio', 'picking a filtered login replaces the typed text', got);
+  await clear(); await page.keyboard.type('r'); await look(); await page.keyboard.press('Escape'); await page.keyboard.type('ad');
+  ok((await look()) === null, 'after Escape, typing does not bring it back');
+  await page.focus('#p'); await sleep(200);
+  await page.evaluate(() => { (document.getElementById('u') as HTMLInputElement).value = 'else'; });
+  await page.focus('#u');
+  ok((await look())?.rows.length === 3, 'text that was already in the field does not filter');
+  await page.close();
+}
+
 // no-match / locked
 {
   const page = await browser.newPage();

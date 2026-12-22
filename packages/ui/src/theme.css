@@ -99,6 +99,11 @@
 /* Unlayered on purpose: Chrome injects an unlayered default style into extension pages that would beat @layer base. */
 html, body { background-color: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; line-height: 1.35; -webkit-font-smoothing: antialiased; }
 
+/* Edge adds its own eye next to ours. */
+input::-ms-reveal { display: none; }
+/* The browser paints autofilled inputs with a colour that can't be overridden, so it is clipped to the text and the text painted over it. */
+input:autofill { -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: var(--foreground); caret-color: var(--foreground); }
+
 @layer utilities {
   .field-focus:focus-within { border-color: var(--foreground); box-shadow: 0 0 0 3px var(--ring-halo); }
 }

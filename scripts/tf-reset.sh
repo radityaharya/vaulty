@@ -24,6 +24,6 @@ docker run -d --name vw-tf --network host -v "$DATA":/data -v "$TLS/ca.pem":/tls
   -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 \
   -e YUBICO_CLIENT_ID=12345 -e YUBICO_SECRET_KEY=c2VjcmV0c2VjcmV0c2VjcmV0c2U= -e YUBICO_SERVER=https://localhost:9300/wsapi/2.0/verify \
   -e SMTP_HOST=localhost -e SMTP_PORT=2525 -e SMTP_SECURITY=off -e SMTP_FROM=vw@vaulty.local -e REQUIRE_DEVICE_EMAIL=false \
-  vaultwarden/server:1.37.5 >/dev/null
+  vaultwarden/server:1.38.0 >/dev/null
 for _ in $(seq 1 30); do curl -skf https://localhost:8081/alive >/dev/null 2>&1 && break; sleep 1; done
 bun scripts/seed-2fa.ts | head -1

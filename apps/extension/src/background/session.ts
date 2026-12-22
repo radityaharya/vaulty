@@ -1,5 +1,6 @@
 import { ApiClient, ApiError, InvalidGrantError, TwoFactorRequiredError, TwoFactorProvider, type TwoFactorInput } from '@vaulty/core/api/client';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
+import { refuseV2, type AccountKeysInfo } from '@vaulty/core/vault/v2';
 import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEmail, serverAuthHash, unlockUserKey, type KdfConfig } from '@vaulty/core/crypto';
 import { fromB64, toB64 } from '@vaulty/core/b64';
 import { decryptCipher, encryptCipher, needsUriRepair, repairUris, type KeyRing } from '@vaulty/core/vault/codec';
@@ -141,6 +142,7 @@ class SessionManager {
 
     try {
       const tok = await api.passwordLogin({ email, authHash: p.authHash, deviceId: p.deviceId, deviceName: 'Chrome', twoFactor });
+      refuseV2({ privateKey: tok.privateKey, accountKeys: tok.raw?.AccountKeys ?? tok.raw?.accountKeys });
       const encUserKey: string | null =
         tok.raw?.UserDecryptionOptions?.MasterPasswordUnlock?.MasterKeyWrappedUserKey ?? tok.key;
       if (!encUserKey) throw new Error('Server did not return an encryption key');
@@ -364,7 +366,9 @@ class SessionManager {
     return this.refreshing;
   }
 
-  async request<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  async request<T = any>(method: string, path: string, body?: object): Promise<T> {
+    // The account may have been upgraded in another app since the last sync, so ask before sending anything encrypted.
+    if (body && !('ids' in body)) refuseV2(await this.request<AccountKeysInfo>('GET', '/accounts/profile'));
     let { api, accessToken } = await this.token();
     try {
       return (await api.authed<T>(accessToken, method, path, body)).data;
@@ -403,7 +407,10 @@ class SessionManager {
     const epoch = this.epoch;
     this.syncTriedAt = Date.now();
     let wire: WireSync;
-    try { wire = await this.request<WireSync>('GET', '/sync?excludeDomains=true'); }
+    try {
+      wire = await this.request<WireSync>('GET', '/sync?excludeDomains=true');
+      refuseV2(wire.profile, wire.ciphers);
+    }
     catch (e) { await setSession({ syncError: e instanceof Error ? e.message : 'Sync failed' }); throw e; }
     const same = JSON.stringify(await getLocal('sync')) === JSON.stringify(wire);
     this.assertEpoch(epoch);
@@ -419,6 +426,7 @@ class SessionManager {
 
   private async keyRing(wire: WireSync): Promise<KeyRing> {
     if (this.ring) return this.ring;
+    refuseV2(wire.profile, wire.ciphers);
     await this.restore();
     if (!this.userKey) throw new Error('Vault is locked');
     const epoch = this.epoch, userKey = this.userKey;

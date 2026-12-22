@@ -1,3 +1,5 @@
+import type { AccountKeysInfo } from './v2';
+
 export enum CipherType {
   Login = 1,
   SecureNote = 2,
@@ -49,6 +51,8 @@ export interface WireCipher {
   fields: WireField[] | null;
   passwordHistory: { password: string | null; lastUsedDate: string }[] | null;
   attachments?: WireAttachment[] | null;
+  /** The server's copy of the fields above, or one sealed block on a V2 account. */
+  data?: unknown;
 }
 export interface WireAttachment { id: string; fileName: string | null; key: string | null; size?: string | number | null; sizeName?: string | null; url?: string | null }
 export interface AttachmentView { id: string; fileName: string; size: number; sizeName: string }
@@ -61,7 +65,7 @@ export interface WireOrg { id: string; name: string; key: string | null; enabled
 export interface WireSync {
   profile: {
     id: string; email: string; name: string | null; key: string | null; privateKey: string | null;
-    organizations: WireOrg[]; premium?: boolean;
+    organizations: WireOrg[]; premium?: boolean; accountKeys?: AccountKeysInfo['accountKeys'];
   };
   folders: WireFolder[];
   collections: WireCollection[];

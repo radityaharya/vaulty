@@ -5,9 +5,9 @@
 A Chrome extension (Manifest V3) for [Vaultwarden](https://github.com/dani-garcia/vaultwarden). It logs in, syncs, decrypts and autofills your vault, creates and uses passkeys, and has no remote code.
 
 <p align="center">
-  <img src="docs/screenshots/vault-light.png" width="260" alt="Vault, light">
-  <img src="docs/screenshots/vault-dark.png" width="260" alt="Vault, dark">
-  <img src="docs/screenshots/wide-light.png" width="420" alt="Two panes">
+  <img src="docs/screenshots/vault-light.png" width="260" alt="Popup, light">
+  <img src="docs/screenshots/vault-dark.png" width="260" alt="Popup, dark">
+  <img src="docs/screenshots/manager-light.png" width="640" alt="The vault in a full tab">
 </p>
 
 ## Install
@@ -25,17 +25,30 @@ Open `chrome://extensions`, turn on Developer mode, choose Load unpacked and pic
 - One-time codes (TOTP and Steam) with a countdown
 - Autofill: inline menu in login fields, save and update prompts, generated passwords, one-time codes
 - Passkeys: create and sign in, stored in your vault
-- Health: password strength, reuse and (opt-in) breach check
+- Health: weak, reused and (opt-in) breached passwords, as a list to work through
 - Password and passphrase generator
-- Popup (one or two panes), side panel, options page; light and dark themes
+- Popup (one panel, or two with the item beside the list) and side panel for finding, filling and copying; a full tab for managing the vault; options page; light and dark themes
+- Full tab: folders, filters, password health, and moving, trashing, restoring or deleting several items at once
 - Locks after a time without activity, after 5 minutes away from the computer, and when the screen locks
-- Keyboard: type to search, Enter fills the matching site or opens the item, Shift+Enter always opens it, Ctrl+C copies the password, Ctrl+Shift+C the username, Escape steps back
+
+### Keyboard, in the popup and side panel
+
+| Key | Does |
+| --- | --- |
+| Type | Searches the whole vault, even with a filter on |
+| Up / Down | Moves through the list |
+| Enter | Fills the open site, or opens the item if it is not for this site |
+| Shift+Enter, Right | Opens the item |
+| Left, Escape | Goes back; Escape also clears the search, then the filter |
+| Ctrl+C / Ctrl+Shift+C / Ctrl+Alt+C | Copies the password / username / one-time code |
+| Ctrl+K | Shows everything you can do with the item |
 
 Not built: card and identity autofill, vault export, PIN unlock, SSO, Sends, organization and collection management, passkey/Windows Hello login to the account itself.
 
 ## Security model
 
 - The master password and decrypted data are never written to disk. The user key lives in service-worker memory or `chrome.storage.session`.
+- To list recent items first, the ids and times of the last 200 items you used are kept in `storage.local`, on this device only. Logging out removes them.
 - The encrypted sync response is cached in `storage.local` and decrypted on demand.
 - All cryptography runs in the `@bitwarden/sdk-internal` WASM. The exceptions use WebCrypto: passkey ES256 key generation and signing, the login hash sent to the server, and website checksums.
 - Content scripts talk to the background only through validated messages. The page URL comes from `sender.url`, never from the page.
@@ -53,7 +66,7 @@ Requires [bun](https://bun.sh).
 bun install
 bun run build      # -> apps/extension/.output/chrome-mv3
 bun run compile    # tsc --noEmit
-bun run test       # unit tests (URL matching)
+bun run test       # unit tests (URL matching, search ranking)
 ```
 
 Load `apps/extension/.output/chrome-mv3` as an unpacked extension.
@@ -73,7 +86,7 @@ Every suite drives a real Chrome with the unpacked extension against a local Vau
 
 ```sh
 docker run -d --name vw-test -p 8080:80 -e DOMAIN=http://localhost:8080 -e SIGNUPS_ALLOWED=true \
-  -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 vaultwarden/server:latest
+  -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 vaultwarden/server:1.37.5
 cd apps/extension
 bun ../../scripts/seed.ts        # throwaway account with TOTP 2FA -> scripts/.seed.json (gitignored)
 bun ../../scripts/seed-vault.ts  # sample items
@@ -90,7 +103,7 @@ Push a tag like `v0.1.0` and `.github/workflows/release.yml` builds the extensio
 
 ### Not covered by the tests
 
-Headless Chrome can't exercise these, so they were not tested: the toolbar button and real side-panel opening, native context menus, the keyboard shortcuts, the idle lock, real Duo, and hardware security keys. The WebAuthn 2FA test uses a virtual authenticator.
+Headless Chrome can't exercise these, so they were not tested: the toolbar button and real side-panel opening, native context menus, Chrome's own keyboard shortcuts for the extension, the idle lock, real Duo, and hardware security keys. The WebAuthn 2FA test uses a virtual authenticator.
 
 ## Fonts
 

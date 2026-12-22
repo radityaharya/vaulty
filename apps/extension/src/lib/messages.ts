@@ -31,10 +31,13 @@ export type Req =
   | { t: 'strength'; id?: string; password?: string }
   | { t: 'fillTab'; id: string }
   | { t: 'siteMatches' }
+  | { t: 'usage' }
+  | { t: 'used'; id: string }
   | { t: 'clipboardClear'; sec: number }
   | { t: 'saveCipher'; cipher: CipherInput }
   | { t: 'deleteCipher'; id: string; permanent: boolean }
   | { t: 'restoreCipher'; id: string }
+  | { t: 'bulk'; op: 'move' | 'trash' | 'restore' | 'delete'; ids: string[]; folderId: string | null }
   | { t: 'setFavorite'; id: string; favorite: boolean }
   | { t: 'saveFolder'; id: string | null; name: string }
   | { t: 'deleteFolder'; id: string }
@@ -105,6 +108,9 @@ export interface ListData {
 
 export interface HealthItem { id: string; name: string; username: string; strength: number; reuse: number; reusedWith: string | null; exposed: number | null; hasTotp: boolean }
 export interface HealthData { items: HealthItem[]; checkedExposed: boolean; checkedAt: number }
+
+/** Item id to the time it was last filled or copied from. Kept on this device only. */
+export type Usage = Record<string, number>;
 
 export interface SiteMatches { host: string; ids: string[] }
 
@@ -195,7 +201,7 @@ export function parseReq(raw: unknown): Req | null {
   const m = raw as Record<string, unknown>;
   switch (m.t) {
     case 'status': case 'sendEmailCode': case 'cancelLogin': case 'tfWebauthnRequest': case 'lock': case 'logout':
-    case 'sync': case 'uriRepairCount': case 'repairUris': case 'list': case 'touch': case 'getSettings': case 'summary': case 'siteMatches':
+    case 'sync': case 'uriRepairCount': case 'repairUris': case 'list': case 'touch': case 'getSettings': case 'summary': case 'siteMatches': case 'usage':
       return { t: m.t } as Req;
     case 'health': return typeof m.exposed === 'boolean' ? { t: 'health', exposed: m.exposed, cached: m.cached === true } : null;
     case 'strength': {
@@ -230,10 +236,16 @@ export function parseReq(raw: unknown): Req | null {
     }
     case 'deleteCipher':
       return isStr(m.id) && typeof m.permanent === 'boolean' ? { t: 'deleteCipher', id: m.id, permanent: m.permanent } : null;
-    case 'restoreCipher': case 'deleteFolder': case 'totp': case 'fillTab':
+    case 'restoreCipher': case 'deleteFolder': case 'totp': case 'fillTab': case 'used':
       return isStr(m.id) ? ({ t: m.t, id: m.id } as Req) : null;
     case 'setFavorite':
       return isStr(m.id) && typeof m.favorite === 'boolean' ? { t: 'setFavorite', id: m.id, favorite: m.favorite } : null;
+    case 'bulk': {
+      const folderId = optId(m.folderId);
+      const ids = m.ids;
+      if (folderId === undefined || !Array.isArray(ids) || !ids.length || ids.length > 10_000 || !ids.every((i) => isStr(i) && i.length <= 64)) return null;
+      return m.op === 'move' || m.op === 'trash' || m.op === 'restore' || m.op === 'delete' ? { t: 'bulk', op: m.op, ids: ids as string[], folderId } : null;
+    }
     case 'saveFolder': {
       const name = str(m.name, 1000);
       const id = m.id === null ? null : isStr(m.id) ? m.id : undefined;

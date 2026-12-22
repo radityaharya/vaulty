@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
+import { isManager } from './surface';
 
-const mq = matchMedia('(min-width: 640px)');
+const mq = matchMedia('(min-width: 820px)');
 const subscribe = (cb: () => void) => { mq.addEventListener('change', cb); return () => mq.removeEventListener('change', cb); };
 
-/** Two panes: the popup in its 760px layout, or a side panel dragged wide. */
-export const useWide = () => useSyncExternalStore(subscribe, () => mq.matches);
+/** List and detail side by side: the full tab, unless its window is very narrow. */
+export const useWide = () => useSyncExternalStore(subscribe, () => isManager && mq.matches);

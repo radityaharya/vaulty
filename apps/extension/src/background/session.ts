@@ -255,7 +255,7 @@ class SessionManager {
     this.pending = null;
     await this.lock();
     // keep deviceId + settings; drop account, cache
-    await removeLocal('account', 'sync', 'syncedAt');
+    await removeLocal('account', 'sync', 'syncedAt', 'usage');
     await this.publish('loggedOut');
   }
 
@@ -679,6 +679,18 @@ class SessionManager {
     });
   }
 
+  async bulk(op: 'move' | 'trash' | 'restore' | 'delete', ids: string[], folderId: string | null) {
+    await this.restore();
+    const known = new Set(((await getLocal('sync'))?.ciphers ?? []).map((c) => c.id));
+    if (!ids.every((id) => known.has(id))) throw new Error('Some items no longer exist. Sync and try again.');
+    if (op === 'move') await this.request('PUT', '/ciphers/move', { ids, folderId });
+    else if (op === 'trash') await this.request('PUT', '/ciphers/delete', { ids });
+    else if (op === 'restore') await this.request('PUT', '/ciphers/restore', { ids });
+    else await this.request('DELETE', '/ciphers', { ids });
+    // The server gives moved and restored items a new revision date, which later edits have to send back.
+    await this.sync();
+  }
+
   /** Favorite only flips a plain flag, so the encrypted item is sent back untouched. */
   async setFavorite(id: string, favorite: boolean) {
     await this.restore();
@@ -689,6 +701,15 @@ class SessionManager {
     await this.commit((w) => {
       const i = w.ciphers.findIndex((c) => c.id === id);
       if (i >= 0) w.ciphers[i] = saved;
+    });
+  }
+
+  /** Remembers when an item was last filled or copied from, for the Recent section. */
+  async recordUse(id: string): Promise<void> {
+    if (!(await this.getCipher(id))) return;
+    await this.withVault(async () => {
+      const usage = { ...((await getLocal('usage')) ?? {}), [id]: Date.now() };
+      await setLocal('usage', Object.fromEntries(Object.entries(usage).sort((a, b) => b[1] - a[1]).slice(0, 200)));
     });
   }
 

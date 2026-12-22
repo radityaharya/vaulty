@@ -9,27 +9,25 @@ import { Skeleton } from '@vaulty/ui/primitives/skeleton';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@vaulty/ui/primitives/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@vaulty/ui/primitives/dialog';
 import { CipherType, type CipherView } from '@vaulty/core/vault/types';
-import { cipherQ, listQ, siteQ } from '../lib/queries';
+import { cipherQ, listQ, siteQ, usageQ } from '../lib/queries';
+import { overlayOpen } from '../lib/overlay';
+import { useTwoPane } from '../lib/use-two-pane';
 import { typeLabel } from '../lib/format';
 import { useCopy } from '../lib/use-settings';
 import { meterValue } from '../lib/health';
-import { toast } from '../components/toast';
+import { copyKey, fillOnSite, useItemActions } from '../lib/actions';
+import { toast, toastUndo } from '../components/toast';
 import { TotpField } from '../components/TotpField';
 import { PasswordGate } from '../components/PasswordGate';
 import { ItemIcon } from '../components/ItemIcon';
 import { FieldGroup, FieldRow } from '../components/vaulty/field-group';
 import { StrengthMeter } from '../components/vaulty/strength-meter';
 
-export async function fillOnSite(id: string) {
-  try {
-    await send({ t: 'fillTab', id });
-    // The popup is in the way of the page it just filled; a side panel or tab stays open.
-    if (chrome.extension.getViews({ type: 'popup' }).includes(window)) window.close();
-    else toast('Filled');
-  } catch (e) { toast(e instanceof Error ? e.message : 'Could not fill'); }
-}
-
 const fmtDate = (d: string) => new Date(d).toLocaleDateString(undefined, { dateStyle: 'medium' });
+const day = (d: string | number) => {
+  const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86_400_000);
+  return n === 0 ? 'today' : n === 1 ? 'yesterday' : fmtDate(new Date(d).toISOString());
+};
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 function bytesToB64(buf: ArrayBuffer): string {
@@ -48,7 +46,7 @@ function Value({ label, value, secret, mono, multiline }: { label: string; value
 function Group({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
     <section>
-      {title && <h3 className="mb-1.5 px-1 text-[11.5px] font-semibold text-muted-foreground">{title}</h3>}
+      {title && <h3 className="mb-1.5 px-1 text-xs font-semibold text-muted-foreground">{title}</h3>}
       <FieldGroup>{children}</FieldGroup>
     </section>
   );
@@ -110,7 +108,7 @@ function Attachments({ c }: { c: CipherView }) {
         <div key={a.id} data-testid="attachment-row" className="flex items-center gap-3 py-[9px] pl-3.5 pr-2">
           <span className="grid size-8 shrink-0 place-items-center rounded-md bg-secondary"><FileIcon className="size-3.5" /></span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13.5px] font-medium">{a.fileName}</p>
+            <p className="truncate text-sm font-medium">{a.fileName}</p>
             <p className="text-xs text-muted-foreground">{a.size > 0 ? fmtSize(a.size) : a.sizeName}</p>
           </div>
           <Button variant="ghost" size="icon" aria-label={`Download ${a.fileName}`} disabled={busy !== null} onClick={() => void download(a.id)}>
@@ -139,16 +137,18 @@ function Attachments({ c }: { c: CipherView }) {
 function Body({ c }: { c: CipherView }) {
   const [history, setHistory] = useState(false);
   const site = useQuery(siteQ);
+  const two = useTwoPane(); // the list beside it already has the Fill button
+  const used = useQuery({ ...usageQ, staleTime: 0 }).data?.[c.id];
   const l = c.login;
   const id = c.identity;
   const fullName = id ? [id.title, id.firstName, id.middleName, id.lastName].filter(Boolean).join(' ') : '';
   const address = id ? [id.address1, id.address2, id.address3, [id.postalCode, id.city].filter(Boolean).join(' '), id.state, id.country].filter(Boolean).join('\n') : '';
   return (
     <div className="flex flex-col gap-2.5 px-4 pb-4">
-      {!c.deletedDate && site.data?.ids.includes(c.id) && (
-        <button type="button" onClick={() => void fillOnSite(c.id)} className="flex h-11 shrink-0 items-center justify-between rounded-lg bg-brand pl-4 pr-1.5 text-sm font-semibold text-brand-foreground">
+      {!two && !c.deletedDate && site.data?.ids.includes(c.id) && (
+        <button type="button" onClick={() => void fillOnSite(c.id)} className="flex h-11 shrink-0 items-center justify-between rounded-lg bg-brand pl-4 pr-1.5 text-base font-semibold text-brand-foreground">
           Fill on {site.data.host}
-          <span className="grid size-8 place-items-center rounded-sm bg-[#16140F] text-brand"><ArrowRight className="size-3.5" /></span>
+          <span className="grid size-8 place-items-center rounded-sm bg-brand-foreground text-brand"><ArrowRight className="size-3.5" /></span>
         </button>
       )}
       {c.type === CipherType.Login && l && (l.username || l.password || l.totp || l.fido2Credentials.length > 0 || l.uris.length > 0) && (
@@ -204,10 +204,10 @@ function Body({ c }: { c: CipherView }) {
       )}
       {c.notes && <Group title="Notes"><Value label="" value={c.notes} multiline /></Group>}
       <Attachments c={c} />
-      <div className="flex items-center justify-between px-1 text-[11.5px] text-muted-foreground">
-        <span>Updated {fmtDate(c.revisionDate)}</span>
+      <div className="flex items-start justify-between gap-3 px-1 text-xs text-muted-foreground">
+        <span>Edited {day(c.revisionDate)}{c.creationDate && ` · Created ${day(c.creationDate)}`}{used && ` · Last used ${day(used)}`}</span>
         {c.passwordHistory.length > 0 && (
-          <button type="button" aria-expanded={history} className="font-semibold text-foreground" onClick={() => setHistory(!history)}>Password history ({c.passwordHistory.length})</button>
+          <button type="button" aria-expanded={history} className="shrink-0 font-semibold text-foreground" onClick={() => setHistory(!history)}>Password history ({c.passwordHistory.length})</button>
         )}
       </div>
       {history && (
@@ -223,12 +223,18 @@ function Actions({ c }: { c: CipherView }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !overlayOpen()) { e.preventDefault(); setMenu(true); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [busy, setBusy] = useState(false);
   const trashed = !!c.deletedDate;
 
-  async function run(fn: () => Promise<unknown>, msg: string, after?: () => void) {
+  async function run(fn: () => Promise<unknown>, msg: string | null, after?: () => void) {
     setBusy(true);
-    try { await fn(); await qc.invalidateQueries(); toast(msg); after?.(); }
+    try { await fn(); await qc.invalidateQueries(); if (msg) toast(msg); after?.(); }
     catch (e) { toast(e instanceof Error ? e.message : 'Something went wrong'); }
     finally { setBusy(false); setConfirm(false); }
   }
@@ -239,7 +245,7 @@ function Actions({ c }: { c: CipherView }) {
       {!trashed && (
         <Button variant="ghost" size="icon" aria-label={c.favorite ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={c.favorite} disabled={busy}
           onClick={() => void run(() => send({ t: 'setFavorite', id: c.id, favorite: !c.favorite }), c.favorite ? 'Removed from favorites' : 'Added to favorites')}>
-          <Star className={c.favorite ? 'fill-[#D99A1B] text-[#D99A1B]' : ''} />
+          <Star className={c.favorite ? 'fill-star text-star' : ''} />
         </Button>
       )}
       {trashed ? (
@@ -247,10 +253,13 @@ function Actions({ c }: { c: CipherView }) {
       ) : (
         <Button variant="outline" size="sm" onClick={() => void nav({ to: '/edit/$id', params: { id: c.id } })}><Pencil />Edit</Button>
       )}
-      <DropdownMenu>
+      <DropdownMenu open={menu} onOpenChange={setMenu}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="More actions" />}><MoreHorizontal /></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
-          {!trashed && <DropdownMenuItem onClick={() => void run(() => send({ t: 'deleteCipher', id: c.id, permanent: false }), 'Moved to trash', toList)}><Trash2 />Move to trash</DropdownMenuItem>}
+          {!trashed && <DropdownMenuItem onClick={() => void run(() => send({ t: 'deleteCipher', id: c.id, permanent: false }), null, () => {
+            toList();
+            toastUndo('Moved to trash', async () => { await send({ t: 'restoreCipher', id: c.id }); await qc.invalidateQueries(); });
+          })}><Trash2 />Move to trash</DropdownMenuItem>}
           {trashed && <DropdownMenuItem variant="destructive" onClick={() => setConfirm(true)}><Trash2 />Delete permanently</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -270,20 +279,27 @@ function Actions({ c }: { c: CipherView }) {
   );
 }
 
-export function DetailPane({ id, onBack }: { id: string; onBack?: () => void }) {
+export function DetailPane({ id, onBack, onLeave }: { id: string; onBack?: () => void; onLeave?: () => void }) {
   const q = useQuery(cipherQ(id));
   const list = useQuery(listQ);
   const c = q.data;
-  useEffect(() => {
-    if (!onBack) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role=dialog], [role=menu]')) { e.preventDefault(); onBack(); } };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onBack]);
+  const pane = useRef<HTMLDivElement>(null);
+  const act = useItemActions();
+  const item = list.data?.items.find((i) => i.id === id);
+  // Focus follows the item, so the keys below and the screen reader start here.
+  useEffect(() => { if (onBack) pane.current?.focus({ preventScroll: true }); }, [onBack === undefined]);
+  function onKey(e: React.KeyboardEvent) {
+    if (e.defaultPrevented || overlayOpen()) return;
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    const leave = onBack ?? onLeave;
+    if (leave && (e.key === 'Escape' || (e.key === 'ArrowLeft' && !typing))) { e.preventDefault(); leave(); return; }
+    const what = item && !typing && !getSelection()?.toString() ? copyKey(e, item) : null;
+    if (what) { e.preventDefault(); act(what, item!); }
+  }
   const folder = list.data?.folders.find((f) => f.id === c?.folderId)?.name;
   const org = list.data?.orgs.find((o) => o.id === c?.organizationId)?.name;
   return (
-    <div className="flex h-full flex-col">
+    <div ref={pane} data-detail tabIndex={-1} onKeyDown={onKey} className="flex h-full flex-col outline-none">
       <header className="flex h-[52px] shrink-0 items-center gap-1 px-3">
         {onBack && <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}><ChevronLeft /></Button>}
         <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground">{org ?? 'Personal'}{folder && ` / ${folder}`}</span>
@@ -294,13 +310,13 @@ export function DetailPane({ id, onBack }: { id: string; onBack?: () => void }) 
           <>
             <ItemIcon type={c.type} name={c.name} size="lg" emphasis />
             <div className="min-w-0 flex-1">
-              <h2 className="truncate font-display text-[21px] font-bold leading-tight">{c.name}</h2>
+              <h2 className="truncate font-display text-xl font-bold leading-tight">{c.name}</h2>
               <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                 {typeLabel(c.type)}{c.deletedDate && <Badge variant="weak">In trash</Badge>}
               </div>
             </div>
           </>
-        ) : <><Skeleton className="size-13 rounded-[15px]" /><div className="space-y-2"><Skeleton className="h-4 w-36" /><Skeleton className="h-3 w-20" /></div></>}
+        ) : <><Skeleton className="size-13 rounded-xl" /><div className="space-y-2"><Skeleton className="h-4 w-36" /><Skeleton className="h-3 w-20" /></div></>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {q.isPending && <div className="p-4"><Skeleton className="h-40 rounded-xl" /></div>}

@@ -10,7 +10,7 @@ export interface Settings {
   clipboardClearSec: number; // 0 = never
   theme: 'system' | 'light' | 'dark';
   surface: 'popup' | 'sidepanel';
-  /** Popup layout: list and detail side by side (760px) or one pane (400px). */
+  /** Popup layout: list and item side by side (760px) or one at a time (400px). */
   twoPane: boolean;
   /** Health may send a hash prefix of each password to haveibeenpwned.com. Off until the user opts in. */
   breachCheck: boolean;
@@ -55,6 +55,8 @@ export interface LocalSchema {
   rememberTokens: Record<string, string>;
   /** Hostnames the user chose "Never for this site" on the save prompt. */
   neverSave: string[];
+  /** Item id to last use. Ids and times only. */
+  usage: Record<string, number>;
 }
 
 export interface SessionSchema {

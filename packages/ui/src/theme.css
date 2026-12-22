@@ -18,6 +18,24 @@
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
+  /* The whole type scale. Display type starts at lg, nothing is smaller than 2xs. */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 1.35;
+  --text-xs: 12px;
+  --text-xs--line-height: 1.35;
+  --text-sm: 13px;
+  --text-sm--line-height: 1.35;
+  --text-base: 14px;
+  --text-base--line-height: 1.35;
+  --text-lg: 18px;
+  --text-lg--line-height: 1.35;
+  --text-xl: 21px;
+  --text-xl--line-height: 1.35;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 1.35;
+  --text-3xl: 34px;
+  --text-3xl--line-height: 1.35;
+
   /* Nested radius = outer radius minus padding. */
   --radius-xs: 6px;
   --radius-sm: 9px;
@@ -53,6 +71,14 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-brand-foreground-muted: var(--brand-foreground-muted);
+  --color-night: var(--night);
+  --color-night-raised: var(--night-raised);
+  --color-night-foreground: var(--night-foreground);
+  --color-night-muted: var(--night-muted);
+  --color-peach: var(--peach);
+  --color-star: var(--star);
+  --color-warning: var(--warning);
 
   --shadow-float: var(--shadow-float);
 }
@@ -83,8 +109,7 @@ html, body { background-color: var(--background); color: var(--foreground); font
 
 @keyframes vaulty-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
 @keyframes vaulty-shimmer { 100% { transform: translateX(100%); } }
-@keyframes vaulty-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-.animate-in-fast { animation: vaulty-in 120ms ease-out both; }
+.animate-in-fast { animation: vaulty-in 150ms ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

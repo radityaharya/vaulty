@@ -44,7 +44,7 @@ export function CodeBoxes({ value, onChange, invalid }: { value: string; onChang
                 else if (e.key === 'ArrowRight') focus(i + 1);
               }}
               className={cn(
-                'field-focus h-14 w-[46px] rounded-lg border bg-card text-center font-mono text-[22px] font-semibold outline-none transition-[border-color,box-shadow] duration-120 focus:border-foreground focus:shadow-[0_0_0_3px_var(--ring-halo)]',
+                'field-focus h-14 w-[46px] rounded-lg border bg-card text-center font-mono text-xl font-semibold outline-none transition-[border-color,box-shadow] duration-150 focus:border-foreground focus:shadow-[0_0_0_3px_var(--ring-halo)]',
                 invalid ? 'border-destructive-text' : 'border-input'
               )}
             />

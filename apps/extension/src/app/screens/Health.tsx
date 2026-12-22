@@ -8,7 +8,7 @@ import { cn } from '@vaulty/ui/lib/utils';
 import type { HealthItem } from '@/lib/messages';
 import { healthQ, listQ } from '../lib/queries';
 import { useSettings } from '../lib/use-settings';
-import { healthIssues, healthScore, isExposed, isReused, isWeak, hasIssue } from '../lib/health';
+import { isExposed, isReused, isWeak, hasIssue } from '../lib/health';
 import { ItemIcon } from '../components/ItemIcon';
 import { PageHeader, Shell } from '../components/Shell';
 
@@ -20,35 +20,13 @@ function why(i: HealthItem) {
   return i.reusedWith ? `Same password as ${i.reusedWith}` : 'Reused password';
 }
 
-function Score({ score, issues, checked }: { score: number; issues: number; checked: boolean }) {
-  const r = 34, c = 2 * Math.PI * r;
-  return (
-    <section className="flex items-center gap-4 rounded-2xl bg-brand p-4 text-brand-foreground">
-      <span className="relative grid size-20 shrink-0 place-items-center">
-        <svg viewBox="0 0 80 80" className="absolute inset-0" aria-hidden>
-          <circle cx="40" cy="40" r={r} fill="none" stroke="#16140F" strokeOpacity={0.14} strokeWidth="8" />
-          <circle cx="40" cy="40" r={r} fill="none" stroke="#16140F" strokeWidth="8" strokeLinecap="round" transform="rotate(-90 40 40)" strokeDasharray={`${(score / 100) * c} ${c}`} />
-        </svg>
-        <span className="text-center leading-none">
-          <b data-testid="health-score" className="font-display text-2xl">{score}</b>
-          <span className="block text-[11px] font-semibold">/ 100</span>
-        </span>
-      </span>
-      <div>
-        <h2 className="font-display text-[17px] font-bold">{issues === 0 ? 'Looking good' : `${issues} to fix`}</h2>
-        <p className="mt-1 text-xs text-[#2E3A10]">
-          {issues === 0 ? 'No weak or reused passwords.' : 'Start with the ones at the top of the list.'}
-          {checked ? '' : ' Breaches not checked.'}
-        </p>
-      </div>
-    </section>
-  );
-}
+type Filter = 'all' | 'exposed' | 'weak' | 'reused';
+const TEST = { all: hasIssue, exposed: isExposed, weak: isWeak, reused: isReused };
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="mb-1.5 px-1 text-[11.5px] font-semibold text-muted-foreground">{title}</h3>
+      <h3 className="mb-1.5 px-1 text-xs font-semibold text-muted-foreground">{title}</h3>
       <div className="rounded-xl border border-border bg-card p-1">{children}</div>
     </section>
   );
@@ -59,7 +37,7 @@ function Row({ item, detail, bad, action, onClick }: { item: HealthItem; detail:
     <div data-testid="health-row" className="flex items-center gap-[11px] rounded-lg p-2">
       <ItemIcon type={1} name={item.name} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13.5px] font-semibold">{item.name}</div>
+        <div className="truncate text-sm font-semibold">{item.name}</div>
         <div className={cn('truncate text-xs', bad ? 'text-destructive-text' : 'text-muted-foreground')}>{detail}</div>
       </div>
       <Button variant="outline" size="sm" aria-label={`${action} ${item.name}`} onClick={onClick}>{action}</Button>
@@ -71,6 +49,7 @@ export function Health() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [shown, setShown] = useState(LIMIT);
+  const [filter, setFilter] = useState<Filter>('all');
   const { settings, patch } = useSettings();
   const exposedOn = !!settings?.breachCheck;
   const q = useQuery({ ...healthQ(exposedOn), enabled: !!settings });
@@ -81,14 +60,15 @@ export function Health() {
   const fix = items.filter(hasIssue).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const noTotp = items.filter((i) => !i.hasTotp);
   const edit = (id: string) => void nav({ to: '/edit/$id', params: { id } });
-  const stats: [string, number | string, string][] = [
-    ['Weak', items.filter(isWeak).length, 'text-destructive-text'],
-    ['Reused', items.filter(isReused).length, 'text-foreground'],
-    ['Exposed', q.data?.checkedExposed ? items.filter(isExposed).length : 'Off', q.data?.checkedExposed ? 'text-destructive-text' : 'text-muted-foreground'],
+  const listed = fix.filter(TEST[filter]);
+  const stats: [Filter, string, number | string][] = [
+    ['exposed', 'Exposed', q.data?.checkedExposed ? items.filter(isExposed).length : 'Off'],
+    ['weak', 'Weak', items.filter(isWeak).length],
+    ['reused', 'Reused', items.filter(isReused).length],
   ];
 
   return (
-    <Shell section="health">
+    <Shell>
       <PageHeader title="Health">
         {q.data && <span className="text-xs text-muted-foreground">Checked {new Date(q.data.checkedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}</span>}
         <Button variant="ghost" size="icon" aria-label="Check again" onClick={() => void qc.invalidateQueries({ queryKey: ['health'] })}>
@@ -96,18 +76,24 @@ export function Health() {
         </Button>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[480px] flex-col gap-3 px-4 pb-4">
+        <div className="mx-auto flex max-w-[680px] flex-col gap-3 px-4 pb-4">
           {q.isError && <p role="alert" className="text-destructive-text">{q.error.message}</p>}
           {!q.data && !q.isError && <><Skeleton className="h-28 rounded-2xl" /><Skeleton className="h-20 rounded-xl" /></>}
           {q.data && (
             <>
-              <Score score={healthScore(items)} issues={healthIssues(items)} checked={q.data.checkedExposed} />
-              <div className="grid grid-cols-3 gap-2">
-                {stats.map(([label, n, color]) => (
-                  <div key={label} data-testid={`health-${label.toLowerCase()}`} className="rounded-xl border border-border bg-card p-3">
-                    <div className={cn('font-display text-xl font-bold', color)}>{n}</div>
-                    <div className="text-xs font-semibold">{label}</div>
-                  </div>
+              <section>
+                <h2 data-testid="health-count" className="font-display text-xl font-bold">{fix.length === 0 ? 'Nothing to fix' : `${fix.length} password${fix.length === 1 ? '' : 's'} to fix`}</h2>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {fix.length === 0 ? 'No weak or reused passwords.' : `Out of ${items.length} logins. The most urgent come first.`}{q.data.checkedExposed ? '' : ' Breaches were not checked.'}
+                </p>
+              </section>
+              <div role="group" aria-label="Show only" className="grid grid-cols-3 gap-2">
+                {stats.map(([id, label, n]) => (
+                  <button key={id} type="button" data-testid={`health-${id}`} aria-pressed={filter === id} disabled={!n || n === 'Off'} onClick={() => { setFilter(filter === id ? 'all' : id); setShown(LIMIT); }}
+                    className="rounded-xl border border-border bg-card p-3 text-left hover:bg-muted disabled:hover:bg-card aria-pressed:bg-muted aria-pressed:shadow-[inset_0_0_0_1.5px_var(--foreground)]">
+                    <span className={cn('block font-display text-xl font-bold', n === 'Off' || n === 0 ? 'text-muted-foreground' : id === 'reused' ? 'text-foreground' : 'text-destructive-text')}>{n}</span>
+                    <span className="block text-xs font-semibold">{label}</span>
+                  </button>
                 ))}
               </div>
               {!exposedOn && (
@@ -116,10 +102,10 @@ export function Health() {
                   <Button variant="outline" size="sm" onClick={() => void patch({ breachCheck: true })}>Turn on</Button>
                 </div>
               )}
-              {fix.length > 0 && (
-                <Group title="Fix these first">
-                  {fix.slice(0, shown).map((i) => <Row key={i.id} item={i} detail={why(i)} bad={isExposed(i) || isWeak(i)} action="Change" onClick={() => edit(i.id)} />)}
-                  {fix.length > shown && <Button variant="ghost" size="sm" className="w-full" onClick={() => setShown(shown + LIMIT)}>Show {Math.min(LIMIT, fix.length - shown)} more of {fix.length - shown}</Button>}
+              {listed.length > 0 && (
+                <Group title={filter === 'all' ? 'Fix these first' : `${stats.find((x) => x[0] === filter)![1]} passwords`}>
+                  {listed.slice(0, shown).map((i) => <Row key={i.id} item={i} detail={why(i)} bad={isExposed(i) || isWeak(i)} action="Change" onClick={() => edit(i.id)} />)}
+                  {listed.length > shown && <Button variant="ghost" size="sm" className="w-full" onClick={() => setShown(shown + LIMIT)}>Show {Math.min(LIMIT, listed.length - shown)} more of {listed.length - shown}</Button>}
                 </Group>
               )}
               {noTotp.length > 0 && (

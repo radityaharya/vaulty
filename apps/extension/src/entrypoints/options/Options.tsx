@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { TooltipProvider } from '@vaulty/ui/primitives/tooltip';
 import { queryClient, startLiveSync } from '@/app/lib/queries';
 import { useTheme } from '@/app/lib/theme';
 import { useSettings } from '@/app/lib/use-settings';
@@ -26,7 +25,7 @@ function Body() {
 export function Options() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider><Body /><Toaster /></TooltipProvider>
+      <><Body /><Toaster /></>
     </QueryClientProvider>
   );
 }

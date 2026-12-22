@@ -1,5 +1,5 @@
 import { readFileSync, existsSync } from 'node:fs';
-import { launch, send, seed, totp, freshTotpWindow, trackErrors, EXT } from './lib';
+import { launch, send, seed, totp, freshTotpWindow, trackErrors, EXT, pick } from './lib';
 
 const OUT = new URL('../docs/screenshots/', import.meta.url).pathname;
 let pass = 0, fail = 0;
@@ -64,9 +64,9 @@ const pk = (await settings()).passkeys;
 ok(pk === false, 'passkeys switch persists (off)');
 await opt.click('[role=switch][aria-label=Passkeys]'); await sleep(250);
 ok((await settings()).passkeys === true, 'passkeys switch persists (on)');
-await opt.select('select[aria-label="Lock timeout"]', '5'); await sleep(250);
+await pick(opt, '[aria-label="Lock timeout"]', '5 min'); await sleep(250);
 ok((await settings()).lockTimeoutMin === 5, 'lock timeout segment persists (5 min)', await settings());
-await opt.select('select[aria-label="Clipboard clear"]', '10'); await sleep(250);
+await pick(opt, '[aria-label="Clipboard clear"]', '10 sec'); await sleep(250);
 ok((await settings()).clipboardClearSec === 10, 'clipboard-clear segment persists (10 s)');
 await opt.click('[role=radiogroup][aria-label="Toolbar button opens"] [role=radio]:nth-child(2)'); await sleep(250);
 ok((await settings()).surface === 'sidepanel', 'toolbar surface setting persists (side panel)');
@@ -77,7 +77,7 @@ await opt.click('[role=radiogroup][aria-label="Theme"] [role=radio]:nth-child(2)
 ok(await opt.evaluate(() => !document.documentElement.classList.contains('dark')), 'manual light theme applies');
 const sc = await opt.$$eval('kbd', (k) => k.map((x) => x.textContent));
 ok(sc.length >= 1, 'shortcuts are listed from chrome.commands', sc);
-await opt.select('select[aria-label="Lock timeout"]', '15');
+await pick(opt, '[aria-label="Lock timeout"]', '15 min');
 
 // ---- logged in: server locked, log out available
 await freshTotpWindow();

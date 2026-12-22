@@ -1,5 +1,5 @@
 import { session } from './session';
-import { pkAbort, pkCreate, pkGet } from './passkeys';
+import { pkAbort, pkAvailable, pkCreate, pkGet } from './passkeys';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { generatePassword, DEFAULT_PASSWORD } from '@vaulty/core/generator';
 import { generateTotp } from '@vaulty/core/totp';
@@ -71,6 +71,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
       if (!secureEnough(c, url)) throw new Error(INSECURE);
       if (!session.isOpen(c)) throw new Error(REPROMPT);
       await session.touch();
+      await session.recordUse(c.id);
       return { username: c.login!.username, password: c.login!.password };
     }
     case 'totp': {
@@ -126,6 +127,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
       return null;
     case 'pkCreate': return pkCreate(req.opts, sender);
     case 'pkGet': return pkGet(req.opts, sender);
+    case 'pkAvailable': return pkAvailable(sender);
     case 'pkAbort': pkAbort(req.id, sender); return null;
     case 'openVault':
       try { await chrome.action.openPopup(); }

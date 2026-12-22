@@ -12,11 +12,11 @@ export default defineContentScript({
   main() {
     const nav = navigator;
     if (!nav.credentials || typeof PublicKeyCredential === 'undefined') return;
-    if ((nav.credentials as any).__vaulty) return;
 
     const native = {
       create: nav.credentials.create.bind(nav.credentials),
       get: nav.credentials.get.bind(nav.credentials),
+      available: PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.bind(PublicKeyCredential),
     };
 
     const toB64u = (b: BufferSource): string => {
@@ -47,7 +47,7 @@ export default defineContentScript({
       else p.reject(d.error);
     });
 
-    function request(kind: 'create' | 'get', opts: Record<string, unknown>, signal?: AbortSignal | null): Promise<any> {
+    function request(kind: 'create' | 'get' | 'available', opts: Record<string, unknown>, signal?: AbortSignal | null): Promise<any> {
       const id = newId();
       return new Promise((resolve, reject) => {
         if (signal?.aborted) return reject(new DOMException('The operation was aborted.', 'AbortError'));
@@ -161,10 +161,10 @@ export default defineContentScript({
     }
 
     try {
-      Object.defineProperty(nav.credentials, '__vaulty', { value: true });
       nav.credentials.create = create;
       nav.credentials.get = get;
-      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () =>
+        (await request('available', {}).catch(() => false)) === true || (await native.available?.()) === true;
     } catch { /* frozen by the page: leave the browser's implementation alone */ }
   },
 });

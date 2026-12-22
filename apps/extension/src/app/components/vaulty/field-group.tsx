@@ -31,8 +31,8 @@ export function FieldRow({ label, value, aside, secret, mono, multiline, onCopy,
     <div className={cn("flex min-h-[54px] items-center gap-1 py-[9px] pl-3.5 pr-2 first:rounded-t-xl last:rounded-b-xl", copied && "bg-brand/20")}>
       {leading && <span className="mr-2">{leading}</span>}
       <div className="min-w-0 flex-1">
-        {(label || aside) && <div className="flex items-center gap-2 text-[11.5px] font-medium text-muted-foreground">{label}{aside}</div>}
-        <div data-testid="field-value" className={cn("mt-0.5 text-[13.5px]", multiline ? "whitespace-pre-wrap break-words" : "truncate", secret && shown && "whitespace-pre-wrap break-all", (mono || secret) && "font-mono", secret && !shown && "tracking-[0.14em]")}>
+        {(label || aside) && <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">{label}{aside}</div>}
+        <div data-testid="field-value" className={cn("mt-0.5 text-sm", multiline ? "whitespace-pre-wrap break-words" : "truncate", secret && shown && "whitespace-pre-wrap break-all", (mono || secret) && "font-mono", secret && !shown && "tracking-[0.14em]")}>
           {secret ? (shown ? secret : "•".repeat(12)) : value}
         </div>
       </div>

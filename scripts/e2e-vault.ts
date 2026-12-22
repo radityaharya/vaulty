@@ -1,4 +1,4 @@
-import { launch, trackErrors, send, seed, totp, freshTotpWindow } from './lib';
+import { launch, trackErrors, send, seed, totp, freshTotpWindow, pick } from './lib';
 
 const { browser, id, errors } = await launch();
 let pass = 0, fail = 0;
@@ -7,9 +7,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const page = await browser.newPage();
 trackErrors(page, errors);
-await page.setViewport({ width: 760, height: 600 });
-await page.goto(`chrome-extension://${id}/popup.html`);
-await send(page, { t: 'setSettings', patch: { serverUrl: seed.server, twoPane: true } });
+await page.setViewport({ width: 1200, height: 800 });
+await page.goto(`chrome-extension://${id}/manager.html`);
+await send(page, { t: 'setSettings', patch: { serverUrl: seed.server } });
 await freshTotpWindow();
 const r = await send(page, { t: 'login', email: seed.email, password: seed.password });
 const tf = r.data?.twoFactor ? await send(page, { t: 'login', email: seed.email, password: seed.password, twoFactor: { provider: 0, token: totp(seed.totpSecret), remember: false } }) : r;
@@ -24,7 +24,8 @@ const sheet = async (label: string) => {
   const h = await page.waitForSelector(`xpath///div[@role="dialog"]//button[contains(., "${label}")]`, { timeout: 3000 });
   await h!.click();
 };
-const scopeMenu = async () => { await page.waitForFunction(() => !document.querySelector('[role=dialog], [role=menu]'), { timeout: 5000 }).catch(() => {}); await sleep(250); await page.click('button[aria-label="Choose what to show"]'); };
+const show = async (label: string) => { await page.waitForFunction(() => !document.querySelector('[role=dialog], [role=menu]'), { timeout: 5000 }).catch(() => {}); await sleep(250); await page.click(`nav[aria-label=Sections] button[aria-label="${label}"]`); await sleep(300); };
+const folderMenu = async (label: string) => { await sleep(300); await page.click('button[aria-label="Folder actions"]'); await menuItem(label); };
 const menuItem = async (label: string) => {
   const h = await page.waitForSelector(`xpath///*[@role="menuitem" and contains(., "${label}")]`, { timeout: 3000 });
   await h!.click();
@@ -122,9 +123,7 @@ ok(!(await titles()).includes('E2E Login edited'), 'trashed item leaves main lis
 list = await send(page, { t: 'list' });
 
 // open Trash scope
-await scopeMenu();
-const trashOpt = await page.waitForSelector('xpath///*[@role="menuitemradio" and contains(., "Trash")]');
-await trashOpt!.click(); await page.keyboard.press('Escape'); await sleep(300);
+await show('Trash');
 ok((await titles()).includes('E2E Login edited'), 'item visible under Trash scope');
 (await page.$$('[role=option]'))[0]!.click();
 await sleep(300);
@@ -134,14 +133,13 @@ await send(page, { t: 'sync' });
 ok(!(await send(page, { t: 'cipher', id: created.id })).data.deletedDate, 'restored on server');
 
 // permanent delete
-await page.goto(`chrome-extension://${id}/popup.html`);
+await page.goto(`chrome-extension://${id}/manager.html`);
 await page.waitForSelector('[role=option]');
 for (const o of await page.$$('[role=option]')) if ((await o.evaluate((e) => e.textContent ?? '')).includes('E2E Login edited')) { await o.click(); break; }
 await page.waitForSelector('button[aria-label="More actions"]');
 await page.click('button[aria-label="More actions"]'); await menuItem('Move to trash');
 await sleep(600);
-await scopeMenu();
-await (await page.waitForSelector('xpath///*[@role="menuitemradio" and contains(., "Trash")]'))!.click(); await page.keyboard.press('Escape'); await sleep(300);
+await show('Trash');
 (await page.$$('[role=option]'))[0]!.click(); await sleep(300);
 await page.click('button[aria-label="More actions"]'); await menuItem('Delete permanently');
 await page.waitForSelector('[role=dialog]');
@@ -152,7 +150,7 @@ await send(page, { t: 'sync' });
 ok(!(await send(page, { t: 'list' })).data.items.some((i: any) => i.id === created.id), 'permanently deleted: gone after server sync');
 
 // ---------- secure note ----------
-await page.goto(`chrome-extension://${id}/popup.html`);
+await page.goto(`chrome-extension://${id}/manager.html`);
 await page.waitForSelector('[role=option]');
 await sheet('Secure note');
 await page.waitForSelector('#f-name');
@@ -190,16 +188,15 @@ await page.waitForFunction(() => !document.querySelector('[role=dialog]'), { tim
 for (const o of await page.$$('[role=option]')) if ((await o.evaluate((e) => e.textContent ?? '')).includes('E2E Note')) { await o.click(); break; }
 await sleep(400);
 await clickBtn('Edit'); await page.waitForSelector('#f-folder');
-await page.select('#f-folder', fo.id);
+await pick(page, '#f-folder', 'E2E Folder');
 await clickBtn('Save'); await sleep(800);
 await send(page, { t: 'sync' });
 ok((await send(page, { t: 'cipher', id: note.id })).data.folderId === fo.id, 'item moved into folder');
 
 // rename
-await scopeMenu();
-await (await page.waitForSelector('xpath///*[@role="menuitemradio" and contains(., "E2E Folder")]'))!.click(); await page.keyboard.press('Escape'); await sleep(300);
+await show('E2E Folder');
 ok((await titles()).join() === 'E2E Note', 'folder scope lists its item', await titles());
-await scopeMenu(); await menuItem('Rename folder');
+await folderMenu('Rename folder');
 await page.waitForSelector('input[aria-label="Folder name"]');
 await typeInto('input[aria-label="Folder name"]', 'E2E Folder 2');
 await clickBtn('Save');
@@ -208,13 +205,40 @@ await send(page, { t: 'sync' });
 ok((await send(page, { t: 'list' })).data.folders.some((f: any) => f.name === 'E2E Folder 2'), 'rename persisted on server');
 
 // delete folder keeps items
-await scopeMenu(); await menuItem('Delete folder');
+await folderMenu('Delete folder');
 await page.waitForSelector('[role=dialog]');
 await page.click('xpath///div[@role="dialog"]//button[normalize-space(.)="Delete"]');
 ok(await toastSeen(/Folder deleted/), 'folder deleted toast');
 await send(page, { t: 'sync' });
 const after = (await send(page, { t: 'list' })).data;
 ok(!after.folders.some((f: any) => f.name.startsWith('E2E Folder')) && after.items.some((i: any) => i.name === 'E2E Note'), 'folder gone on server; item survives');
+
+// ---------- several at once ----------
+const bulkIds: string[] = [];
+for (const n of [1, 2, 3]) bulkIds.push((await send(page, { t: 'saveCipher', cipher: { id: null, type: 1, name: `E2E bulk ${n}`, notes: '', folderId: null, organizationId: null, collectionIds: [], favorite: false, reprompt: 0, login: { username: '', password: `pw${n}`, totp: '', uris: [] }, fields: [] } })).data);
+await page.goto(`chrome-extension://${id}/manager.html`); await page.waitForSelector('[role=option]');
+const rowNamed = async (name: string) => { for (const o of await page.$$('[role=option]')) if ((await o.evaluate((e) => e.querySelector('[data-testid=row-name]')?.textContent)) === name) return o; throw new Error(`no row ${name}`); };
+const selectThree = async () => {
+  await page.keyboard.down('Control'); await (await rowNamed('E2E bulk 1')).click(); await page.keyboard.up('Control');
+  await page.keyboard.down('Shift'); await (await rowNamed('E2E bulk 3')).click(); await page.keyboard.up('Shift');
+  await page.waitForSelector('[role=toolbar][aria-label="Selected items"]');
+};
+const deletedCount = async () => (await send(page, { t: 'list' })).data.items.filter((i: any) => bulkIds.includes(i.id) && i.deleted).length;
+await selectThree();
+ok(/3 selected/.test(await page.$eval('[role=toolbar]', (e) => e.textContent ?? '')), 'Ctrl and Shift click select a range');
+await page.click('[role=toolbar] button[aria-label="Move to trash"]');
+ok(await toastSeen(/3 items moved to trash/), 'bulk move to trash');
+ok((await deletedCount()) === 3, 'all three are in the trash on the server');
+await clickBtn('Undo'); await sleep(1500);
+ok((await deletedCount()) === 0, 'Undo brings all three back');
+await selectThree();
+await page.click('[role=toolbar] button[aria-label="Move to trash"]'); await sleep(1500);
+await show('Trash'); await selectThree();
+await page.click('[role=toolbar] button[aria-label="Delete permanently"]'); await page.waitForSelector('[role=dialog]'); await sleep(250);
+await page.click('xpath///div[@role="dialog"]//button[normalize-space(.)="Delete"]');
+ok(await toastSeen(/3 items deleted/), 'bulk delete asks, then deletes');
+ok(!(await send(page, { t: 'list' })).data.items.some((i: any) => bulkIds.includes(i.id)), 'gone on the server');
+ok(!(await send(page, { t: 'bulk', op: 'trash', ids: [], folderId: null })).ok && !(await send(page, { t: 'bulk', op: 'wipe', ids: ['x'], folderId: null })).ok, 'background rejects malformed bulk requests');
 
 // ---------- cleanup the note ----------
 await send(page, { t: 'deleteCipher', id: note.id, permanent: true });

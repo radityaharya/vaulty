@@ -47,7 +47,7 @@ export function TwoFactorApp() {
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
       <Brand size={44} />
       <div>
-        <h1 className="font-display text-[22px] font-bold leading-tight">Use your security key</h1>
+        <h1 className="font-display text-xl font-bold leading-tight">Use your security key</h1>
         <p className="text-muted-foreground mt-1 text-xs">Insert or tap your key when your browser asks.</p>
       </div>
       {src ? (

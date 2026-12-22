@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
-import { send, type HealthData, type ListData, type SiteMatches, type StatusInfo } from '@/lib/messages';
+import { send, type HealthData, type ListData, type SiteMatches, type StatusInfo, type Usage } from '@/lib/messages';
 import type { Settings } from '@/lib/storage';
 import type { CipherView } from '@vaulty/core/vault/types';
 
@@ -15,6 +15,7 @@ export const cipherQ = (id: string) =>
 
 /** Logins matching the active tab. Refetched each time a surface mounts and on tab changes. */
 export const siteQ = queryOptions({ queryKey: ['site'], queryFn: () => send<SiteMatches>({ t: 'siteMatches' }), staleTime: 0 });
+export const usageQ = queryOptions({ queryKey: ['usage'], queryFn: () => send<Usage>({ t: 'usage' }) });
 /** The last health result, if any. Running the check takes seconds on a big vault, so only the Health screen does. */
 export const cachedHealthQ = queryOptions({ queryKey: ['health', 'cached'], queryFn: () => send<HealthData | null>({ t: 'health', exposed: false, cached: true }) });
 export const healthQ = (exposed: boolean) =>

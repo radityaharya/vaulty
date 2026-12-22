@@ -28,7 +28,7 @@ export function PasswordGate({ id, verify, hint = 'This item asks for it before 
 
   return (
     <form onSubmit={submit} data-testid="password-gate" className="mx-4 grid gap-2 rounded-xl border border-border bg-card p-4">
-      <label htmlFor={`gate-${id}`} className="text-[13px] font-semibold">Enter your master password</label>
+      <label htmlFor={`gate-${id}`} className="text-sm font-semibold">Enter your master password</label>
       <p className="text-xs text-muted-foreground">{hint}</p>
       <div className="flex gap-2">
         <Input id={`gate-${id}`} type="password" autoFocus autoComplete="off" value={pw} aria-invalid={!!error} onChange={(e) => setPw(e.target.value)} />

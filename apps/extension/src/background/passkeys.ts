@@ -43,6 +43,11 @@ async function preflight(): Promise<void> {
   if (!s.passkeys || (await session.status()) === 'loggedOut') throw new Error(FALLBACK);
 }
 
+/** Whether a passkey request from this page would be handled by Vaulty. */
+export async function pkAvailable(sender: chrome.runtime.MessageSender): Promise<boolean> {
+  try { pageOrigin(sender); await preflight(); return true; } catch { return false; }
+}
+
 const loginsWithPasskeys = async (rpId: string): Promise<{ c: CipherView; f: Fido2View }[]> => {
   const { ciphers } = await session.getVault();
   return ciphers.flatMap((c) => c.deletedDate || c.decryptError || !c.login ? [] : c.login.fido2Credentials.filter((f) => f.rpId === rpId).map((f) => ({ c, f })));

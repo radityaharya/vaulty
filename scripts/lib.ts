@@ -39,3 +39,13 @@ export async function freshTotpWindow() {
   const left = 30000 - (Date.now() % 30000);
   if (left < 6000) await new Promise((r) => setTimeout(r, left + 200));
 }
+
+/** Choose an option by its text in one of our Select controls. */
+export async function pick(page: Page, trigger: string, text: string) {
+  await page.click(trigger);
+  await page.waitForSelector('[data-slot=select-content][data-open] [role=option]');
+  await new Promise((r) => setTimeout(r, 250));
+  const el = await page.evaluateHandle((t) => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent === t) as HTMLElement, text);
+  await el.click();
+  await page.waitForFunction(() => !document.querySelector('[data-slot=select-content][data-open]'));
+}

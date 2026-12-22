@@ -6,6 +6,6 @@ const KIND: Record<number, ItemType> = {
   [CipherType.Identity]: 'identity', [CipherType.SshKey]: 'ssh',
 };
 
-export function ItemIcon({ type, name, seed, size, emphasis, className }: { type: number; name: string; seed?: string; size?: 'sm' | 'md' | 'lg'; emphasis?: boolean; className?: string }) {
-  return <ItemTile type={KIND[type] ?? 'login'} name={name || '?'} seed={seed} size={size} emphasis={emphasis} className={className} />;
+export function ItemIcon({ type, name, size, emphasis, className }: { type: number; name: string; size?: 'sm' | 'md' | 'lg'; emphasis?: boolean; className?: string }) {
+  return <ItemTile type={KIND[type] ?? 'login'} name={name || '?'} size={size} emphasis={emphasis} className={className} />;
 }

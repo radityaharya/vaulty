@@ -64,6 +64,7 @@ async function handle(req: Req): Promise<unknown> {
       return session.saveCipher(req.cipher);
     case 'deleteCipher': return session.deleteCipher(req.id, req.permanent);
     case 'restoreCipher': return session.restoreCipher(req.id);
+    case 'bulk': return session.bulk(req.op, req.ids, req.folderId);
     case 'setFavorite': return session.setFavorite(req.id, req.favorite);
     case 'saveFolder': return session.saveFolder(req.id, req.name);
     case 'deleteFolder': return session.deleteFolder(req.id);
@@ -91,6 +92,8 @@ async function handle(req: Req): Promise<unknown> {
       if (!/^https?:/.test(url)) return { host: '', ids: [] };
       return { host: new URL(url).hostname.replace(/^www\./, ''), ids: (await matching(url)).map((c) => c.id) };
     }
+    case 'usage': return (await getLocal('usage')) ?? {};
+    case 'used': return session.recordUse(req.id);
     case 'fillTab': {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (tab?.id === undefined) throw new Error('No page to fill');
@@ -109,6 +112,7 @@ async function handle(req: Req): Promise<unknown> {
       if (r?.none) throw new Error('No login fields on this page');
       if (!r) throw new Error('Vaulty cannot fill this page');
       if (!r.ok) throw new Error(r.error ?? 'Could not fill');
+      await session.recordUse(req.id);
       return null;
     }
     case 'getSettings': return getSettings();

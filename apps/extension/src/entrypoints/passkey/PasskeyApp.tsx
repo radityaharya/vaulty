@@ -4,7 +4,6 @@ import { Fingerprint, Loader2 } from 'lucide-react';
 import { Button } from '@vaulty/ui/primitives/button';
 import { cn } from '@vaulty/ui/lib/utils';
 import { ItemTile } from '@/app/components/vaulty/item-tile';
-import { TooltipProvider } from '@vaulty/ui/primitives/tooltip';
 import { send, type PkChoice, type PkView } from '@/lib/messages';
 import { queryClient, settingsQ, startLiveSync } from '@/app/lib/queries';
 import { useTheme } from '@/app/lib/theme';
@@ -54,14 +53,14 @@ function Choices({ view }: { view: PkView }) {
       <div className="flex items-start gap-3">
         <span aria-hidden className="flex size-11 shrink-0 -rotate-6 items-center justify-center rounded-[13px] bg-brand text-brand-foreground"><Fingerprint className="size-5" /></span>
         <div className="min-w-0 flex-1">
-          <h1 className="mt-0.5 font-display text-[17px] font-bold leading-tight">{create ? 'Save a passkey' : 'Sign in with a passkey'}</h1>
-          <p className="mt-[3px] text-[12.5px] text-muted-foreground">
+          <h1 className="mt-0.5 font-display text-lg font-bold leading-tight">{create ? 'Save a passkey' : 'Sign in with a passkey'}</h1>
+          <p className="mt-[3px] text-sm text-muted-foreground">
             <span data-testid="pk-origin">{view.rpId}</span>{create ? ' wants to save a passkey' : ' wants to confirm it\u2019s you'}
           </p>
         </div>
       </div>
 
-      <p className="mt-3 text-[13px] text-muted-foreground">
+      <p className="mt-3 text-sm text-muted-foreground">
         {create
           ? <>Choose where to store the passkey for <b className="font-semibold text-foreground">{view.userName || 'your account'}</b>.</>
           : <>Choose a passkey to sign in to <b className="font-semibold text-foreground">{view.rpId}</b>.</>}
@@ -75,18 +74,18 @@ function Choices({ view }: { view: PkView }) {
               key={c ? `${c.id}:${c.credentialId}` : 'new'}
               type="button" role="radio" aria-checked={on} data-testid="pk-choice"
               onClick={() => setSelected(i)} onDoubleClick={() => void go()}
-              className={cn('flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 py-1.5 text-left transition-colors duration-120', on ? 'bg-accent' : 'hover:bg-accent')}
+              className={cn('flex min-h-12 w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors duration-150', on ? 'bg-accent' : 'hover:bg-accent')}
             >
               <ItemTile type={c ? 'login' : 'passkey'} name={c?.label ?? 'New'} emphasis={!!c} size="sm" className="size-8" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold">{c ? c.label : 'Create a new login'}</span>
-                <span className="block truncate text-[11.5px] text-muted-foreground">{c ? c.sub : `Named after ${view.rpName || view.rpId}`}</span>
+                <span className="block truncate text-sm font-semibold">{c ? c.label : 'Create a new login'}</span>
+                <span className="block truncate text-xs text-muted-foreground">{c ? c.sub : `Named after ${view.rpName || view.rpId}`}</span>
               </span>
               <span aria-hidden className={cn('size-[18px] shrink-0 rounded-full', on ? 'border-[5px] border-foreground' : 'border-[1.5px] border-input')} />
             </button>
           );
         })}
-        {!entries.length && <p className="py-6 text-center text-sm text-muted-foreground">No passkeys saved for this site.</p>}
+        {!entries.length && <p className="py-6 text-center text-base text-muted-foreground">No passkeys saved for this site.</p>}
       </div>
 
       {gate && <div className="-mx-4 mt-3"><PasswordGate id={pick?.id ?? 'new'} hint={view.mustVerify ? `${view.rpId} wants proof that it is you.` : undefined}
@@ -99,7 +98,7 @@ function Choices({ view }: { view: PkView }) {
         <Button variant="ghost" size="sm" onClick={() => void decide('cancel')}>Cancel</Button>
         <Button variant="ghost" size="sm" className="font-medium text-muted-foreground" onClick={() => void decide('fallback')} title="Hand this request to Chrome instead">Use browser instead</Button>
       </div>
-      <p className="mt-2 text-center text-[11px] text-muted-foreground">Requested by <span data-testid="pk-full-origin">{view.origin}</span></p>
+      <p className="mt-2 text-center text-2xs text-muted-foreground">Requested by <span data-testid="pk-full-origin">{view.origin}</span></p>
     </section>
   );
 }
@@ -114,7 +113,7 @@ function Body() {
   useEffect(() => { void qc.invalidateQueries({ queryKey: ['pk', req] }); }, [qc]);
 
   if (q.isPending) return <div className="grid h-full place-items-center"><Loader2 className="text-muted-foreground animate-spin" /></div>;
-  if (q.isError) return <p className="text-muted-foreground grid h-full place-items-center p-6 text-center text-sm">{q.error.message}</p>;
+  if (q.isError) return <p className="text-muted-foreground grid h-full place-items-center p-6 text-center text-base">{q.error.message}</p>;
   const v = q.data;
   if (v.status === 'locked') return <div className="h-full overflow-auto"><Unlock /></div>;
   if (v.status === 'loggedOut') return <div className="h-full overflow-auto"><Login /></div>;
@@ -124,7 +123,7 @@ function Body() {
 export function PasskeyApp() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider><Body /></TooltipProvider>
+      <><Body /></>
     </QueryClientProvider>
   );
 }

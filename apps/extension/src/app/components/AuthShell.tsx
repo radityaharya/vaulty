@@ -13,7 +13,7 @@ export function Keyhole({ className, style }: { className?: string; style?: Reac
 
 export function Brand({ size = 30, className }: { size?: number; className?: string }) {
   return (
-    <span aria-hidden className={cn('flex shrink-0 items-center justify-center rounded-[9px] bg-tile text-brand', className)} style={{ width: size, height: size }}>
+    <span aria-hidden className={cn('flex shrink-0 items-center justify-center rounded-sm bg-tile text-brand', className)} style={{ width: size, height: size }}>
       <Keyhole style={{ width: size * 0.6, height: size * 0.6 }} />
     </span>
   );
@@ -38,13 +38,13 @@ export function FormField({ id, label, aside, error, children }: { id: string; l
 /** Bordered field with a trailing slot. The border and lime halo follow focus anywhere inside. */
 export function FieldShell({ className, children, invalid }: { className?: string; children: ReactNode; invalid?: boolean }) {
   return (
-    <div className={cn('field-focus flex h-10 items-center gap-2 rounded-lg border bg-card pl-3 pr-1.5 transition-[border-color,box-shadow] duration-120', invalid ? 'border-destructive-text' : 'border-input', className)}>
+    <div className={cn('field-focus flex h-10 items-center gap-2 rounded-lg border bg-card pl-3 pr-1.5 transition-[border-color,box-shadow] duration-150', invalid ? 'border-destructive-text' : 'border-input', className)}>
       {children}
     </div>
   );
 }
 
-const bare = 'h-full min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground';
+const bare = 'h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground';
 
 export function PasswordInput({ className, ...props }: Omit<ComponentProps<'input'>, 'type'>) {
   const [shown, setShown] = useState(false);
@@ -76,7 +76,7 @@ export function AuthHeader({ right }: { right?: ReactNode }) {
   return (
     <header className="flex items-center gap-[9px] pl-4 pr-3.5 pt-3.5">
       <Brand />
-      <span className="font-display text-[17px] font-bold">Vaulty</span>
+      <span className="font-display text-lg font-bold">Vaulty</span>
       <span className="flex-1" />
       {right ?? (
         <button type="button" aria-label="Settings" onClick={openSettings} className="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">

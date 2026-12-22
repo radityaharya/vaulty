@@ -19,12 +19,12 @@ function load(): { mode: Mode; pw: PasswordOptions; pp: PassphraseOptions } {
 }
 
 const Colored = ({ text }: { text: string }) => (
-  <>{[...text].map((ch, i) => <span key={i} className={/\d/.test(ch) ? 'text-brand' : /[^\p{L}\d\s]/u.test(ch) ? 'text-[#FFB38A]' : undefined}>{ch}</span>)}</>
+  <>{[...text].map((ch, i) => <span key={i} className={/\d/.test(ch) ? 'text-brand' : /[^\p{L}\d\s]/u.test(ch) ? 'text-peach' : undefined}>{ch}</span>)}</>
 );
 
 function Toggle({ label, sample, checked, onChange }: { label: string; sample?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex h-[42px] items-center justify-between gap-3 px-3.5 text-[13px]">
+    <label className="flex h-[42px] items-center justify-between gap-3 px-3.5 text-sm">
       <span>{label} {sample && <span className="font-mono text-muted-foreground">{sample}</span>}</span>
       <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
     </label>
@@ -34,7 +34,7 @@ function Toggle({ label, sample, checked, onChange }: { label: string; sample?: 
 function Slider({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
   return (
     <div className="rounded-xl border border-border bg-card px-3.5 py-3">
-      <div className="mb-2 flex items-center justify-between text-[13px] font-medium">
+      <div className="mb-2 flex items-center justify-between text-sm font-medium">
         {label}<span className="rounded-xs bg-secondary px-2 py-0.5 font-mono text-xs tabular-nums">{value}</span>
       </div>
       <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(+e.target.value)} aria-label={label} className="w-full accent-[var(--primary)]" />
@@ -68,15 +68,15 @@ export function Generator({ onUse }: { onUse?: (v: string) => void }) {
 
   return (
     <div role="group" aria-label="Password generator" className="flex flex-col gap-3">
-      <div className="rounded-2xl bg-[#16140F] p-4 text-[#F5F3EE]">
+      <div className="rounded-2xl bg-night p-4 text-night-foreground">
         <output data-testid="generated" className="block min-h-[52px] break-all font-mono text-lg font-semibold">
-          {noClass ? <span className="text-sm">Pick at least one character set</span> : <Colored text={value} />}
+          {noClass ? <span className="text-base">Pick at least one character set</span> : <Colored text={value} />}
         </output>
         <div className="mt-3 flex items-center gap-2">
-          <span className="flex-1 [&_b]:!text-[#B9B4A7]">{usable && strength.data !== undefined && <StrengthMeter value={meterValue(strength.data)} />}</span>
-          <button type="button" aria-label="Regenerate" onClick={() => void run()} className="inline-flex size-8 items-center justify-center rounded-sm bg-[#2E2B23]"><RefreshCw className="size-3.5" /></button>
+          <span className="flex-1 [&_b]:!text-night-muted">{usable && strength.data !== undefined && <StrengthMeter value={meterValue(strength.data)} />}</span>
+          <button type="button" aria-label="Regenerate" onClick={() => void run()} className="inline-flex size-8 items-center justify-center rounded-sm bg-night-raised"><RefreshCw className="size-3.5" /></button>
           <button type="button" disabled={!usable} onClick={() => (onUse ? onUse(value) : void copy(value, 'Password'))}
-            className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-brand px-3 text-[12.5px] font-semibold text-[#16140F] disabled:opacity-50">
+            className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-brand px-3 text-sm font-semibold text-brand-foreground disabled:opacity-50">
             {onUse ? <><Check className="size-3.5" />Use</> : <><Copy className="size-3.5" />Copy</>}
           </button>
         </div>
@@ -85,7 +85,7 @@ export function Generator({ onUse }: { onUse?: (v: string) => void }) {
       <div className="flex rounded-lg bg-secondary p-[3px]">
         {(['password', 'passphrase'] as const).map((m) => (
           <button key={m} type="button" aria-pressed={s.mode === m} onClick={() => setS({ ...s, mode: m })}
-            className={cn('h-[30px] flex-1 rounded-sm text-[12.5px] font-semibold capitalize', s.mode === m ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{m}</button>
+            className={cn('h-[30px] flex-1 rounded-sm text-sm font-semibold capitalize', s.mode === m ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{m}</button>
         ))}
       </div>
       {s.mode === 'password' ? (
@@ -103,7 +103,7 @@ export function Generator({ onUse }: { onUse?: (v: string) => void }) {
         <>
           <Slider label="Words" value={pp.numWords} min={3} max={10} onChange={(numWords) => setPp({ numWords })} />
           <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
-            <label className="flex h-[52px] items-center justify-between px-3.5 text-[13px]">Separator
+            <label className="flex h-[52px] items-center justify-between px-3.5 text-sm">Separator
               <Input value={pp.wordSeparator} maxLength={1} onChange={(e) => setPp({ wordSeparator: e.target.value })} className="h-8 w-12 px-0 text-center" aria-label="Separator" /></label>
             <Toggle label="Capitalize" checked={pp.capitalize} onChange={(v) => setPp({ capitalize: v })} />
             <Toggle label="Include a number" checked={pp.includeNumber} onChange={(v) => setPp({ includeNumber: v })} />

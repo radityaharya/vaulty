@@ -8,21 +8,27 @@ export default defineContentScript({
   runAt: 'document_start',
   allFrames: true,
   main() {
+    // Async, so that a throw also becomes a rejection: after an extension update, `chrome.runtime` is gone in open tabs.
+    const ask = async (msg: unknown): Promise<{ ok: boolean; data?: unknown; error?: string } | undefined> => chrome.runtime.sendMessage(msg);
     window.addEventListener('message', (e) => {
       if (e.source !== window) return;
       const d = e.data;
       if (!d || typeof d !== 'object' || typeof d.id !== 'string') return;
       if (d.vaultyPk === 'abort') {
-        void chrome.runtime.sendMessage({ c: 'pkAbort', id: d.id }).catch(() => {});
+        void ask({ c: 'pkAbort', id: d.id }).catch(() => {});
         return;
       }
-      if (d.vaultyPk !== 'req' || (d.kind !== 'create' && d.kind !== 'get')) return;
+      if (d.vaultyPk !== 'req' || !['create', 'get', 'available'].includes(d.kind)) return;
       const reply = (ok: boolean, payload: unknown) =>
         window.postMessage(ok ? { vaultyPk: 'res', id: d.id, ok, data: payload } : { vaultyPk: 'res', id: d.id, ok, error: payload }, window.origin);
+      if (d.kind === 'available') {
+        ask({ c: 'pkAvailable' }).then((r) => reply(true, r?.ok === true && r.data === true), () => reply(true, false));
+        return;
+      }
       // A window may only open after the user has interacted with this page. Otherwise Chrome's own rules apply.
       if (!navigator.userActivation.hasBeenActive) { reply(false, 'pk:fallback'); return; }
-      chrome.runtime.sendMessage({ c: d.kind === 'create' ? 'pkCreate' : 'pkGet', opts: d.opts }).then(
-        (r: { ok: boolean; data?: unknown; error?: string } | undefined) => {
+      ask({ c: d.kind === 'create' ? 'pkCreate' : 'pkGet', opts: d.opts }).then(
+        (r) => {
           if (r?.ok) reply(true, r.data);
           else reply(false, r?.error?.startsWith('pk:') ? r.error : 'pk:fallback');
         },

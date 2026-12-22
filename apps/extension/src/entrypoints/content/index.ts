@@ -320,7 +320,7 @@ export default defineContentScript({
         return true;
       }
       if (m.v === 'state-changed') refreshState();
-      if (m.v === 'open-menu') openForActive();
+      if (m.v === 'open-menu' && document.hasFocus()) openForActive(); // the shortcut reaches every frame
       if (m.v === 'fill-generated') {
         const el = deepActive();
         if (el instanceof HTMLInputElement && el.type === 'password') { anchor = el; kind = 'password'; void generate(); }

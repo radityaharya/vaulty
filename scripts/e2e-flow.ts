@@ -23,7 +23,7 @@ trackErrors(page, errors);
 await page.setViewport({ width: 400, height: 600 });
 const home = `chrome-extension://${id}/popup.html`;
 await page.goto(home);
-await send(page, { t: 'setSettings', patch: { serverUrl: SERVER, twoPane: false } });
+await send(page, { t: 'setSettings', patch: { serverUrl: SERVER } });
 ok((await send(page, { t: 'login', email: a.email, password: PASSWORD })).ok, 'logged in');
 await page.reload();
 await page.waitForSelector('[role=option]');
@@ -39,9 +39,9 @@ await page.keyboard.press('Escape'); await sleep(300);
 ok((await page.$eval(search, (e) => (e as HTMLInputElement).value)) === '', 'Escape then clears it');
 await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
 const activeId = await page.$eval(search, (e) => e.getAttribute('aria-activedescendant'));
-ok(!!activeId && (await page.$eval(`#${activeId}`, (e) => e.textContent!)).startsWith('IItem 001'), 'arrow keys highlight and announce a row', activeId);
+ok(!!activeId && (await page.$eval(`#${activeId}`, (e) => e.textContent!)).startsWith('IItem 002'), 'arrow keys highlight and announce a row', activeId);
 await page.keyboard.down('Control'); await page.keyboard.press('c'); await page.keyboard.up('Control'); await sleep(500);
-ok((await page.evaluate(() => navigator.clipboard.readText())).startsWith('Pw-1-'), 'Ctrl+C copies the highlighted password');
+ok((await page.evaluate(() => navigator.clipboard.readText())).startsWith('Pw-2-'), 'Ctrl+C copies the highlighted password');
 const box = await (await page.$('[data-sonner-toast]'))?.boundingBox();
 ok(!!box && Math.abs(box.x + box.width / 2 - 200) < 2, 'toast is centred', box);
 if (box) await page.mouse.move(box.x + 30, box.y + 15);
@@ -66,9 +66,9 @@ await page.emulateCPUThrottling(1);
 console.log(`  scroll at 4x slowdown: ${script.toFixed(1)} ms script per frame`, JSON.stringify(frames));
 ok(script < 25, 'scrolling stays light on a slow machine', { script, frames });
 
-// two panes: arrows inside the editor belong to the editor
-await send(page, { t: 'setSettings', patch: { twoPane: true } });
-await page.setViewport({ width: 760, height: 600 }); await page.reload(); await page.waitForSelector('[aria-label="Item details"] h2');
+// full tab: arrows inside the editor belong to the editor
+await page.setViewport({ width: 1200, height: 800 }); await page.goto(home.replace('popup', 'manager')); await page.waitForSelector('[role=option]'); await page.click('[role=option]'); await page.waitForSelector('[aria-label="Item details"] h2');
+await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Edit'));
 await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Edit')!.click());
 await page.waitForSelector('#f-notes'); await page.type('#f-notes', 'IMPORTANT'); await page.keyboard.press('ArrowDown'); await sleep(300);
 ok((await page.$eval('#f-notes', (e) => (e as HTMLTextAreaElement).value).catch(() => null)) === 'IMPORTANT', 'arrow keys in the editor do not leave it');
@@ -78,7 +78,7 @@ await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b
 ok((await page.$eval('#f-notes', (e) => (e as HTMLTextAreaElement).value).catch(() => null)) === 'IMPORTANT', 'and "Keep editing" keeps the text');
 
 await page.goto(home); await page.waitForSelector('[role=option]');
-await send(page, { t: 'setSettings', patch: { twoPane: false } });
+ok((await page.$eval('#vault-list', (e) => e.textContent!)).startsWith('Recent'), 'the login just copied is listed under Recent');
 await send(page, { t: 'lock' }); await sleep(600);
 ok(/Vault locked/.test(await page.evaluate(() => document.body.innerText)), 'lock shows the lock screen');
 ok(errors.length === 0, 'no console errors', errors);

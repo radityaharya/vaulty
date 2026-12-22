@@ -8,18 +8,20 @@ import { CARD_KEYS, CipherType, IDENTITY_KEYS, type CipherView, type IdentityKey
 import { Button } from '@vaulty/ui/primitives/button';
 import { Input } from '@vaulty/ui/primitives/input';
 import { Textarea } from '@vaulty/ui/primitives/textarea';
+import { Select } from '@vaulty/ui/primitives/select';
 import { Switch } from '@vaulty/ui/primitives/switch';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@vaulty/ui/primitives/dialog';
 import { cn } from '@vaulty/ui/lib/utils';
 import { cipherQ, listQ } from '../lib/queries';
+import { overlayOpen } from '../lib/overlay';
 import { getDraft, setDraft, type Draft } from '../lib/ui-store';
 import { typeLabel } from '../lib/format';
 import { meterValue } from '../lib/health';
 import { PasswordGate } from '../components/PasswordGate';
 import { ItemIcon } from '../components/ItemIcon';
 import { Generator } from '../components/Generator';
-import { toast } from '../components/toast';
+import { toast, toastUndo } from '../components/toast';
 import { StrengthMeter } from '../components/vaulty/strength-meter';
 
 interface Values {
@@ -51,7 +53,6 @@ const LABELS: Record<string, string> = {
 };
 const MATCHES: [number, string][] = [[0, 'Domain'], [1, 'Host'], [2, 'Starts with'], [3, 'Exact'], [4, 'Regex'], [5, 'Never']];
 const FIELD_TYPES = [[0, 'Text'], [1, 'Hidden'], [2, 'Checkbox']] as const;
-const select = 'h-10 rounded-lg border border-input bg-card px-2.5 text-[13px]';
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
@@ -61,12 +62,12 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
     </div>
   );
 }
-const Heading = ({ children }: { children: React.ReactNode }) => <h3 className="mt-2 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">{children}</h3>;
+const Heading = ({ children }: { children: React.ReactNode }) => <h3 className="mt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{children}</h3>;
 
 function Strength({ password }: { password: string }) {
   const q = useQuery({ queryKey: ['strength', password], queryFn: () => send<number>({ t: 'strength', password }), enabled: !!password, gcTime: 0, placeholderData: (p) => p });
   if (!password || q.data === undefined) return null;
-  return <div className="flex items-center gap-2"><StrengthMeter value={meterValue(q.data)} /><span className="text-[11px] text-muted-foreground">{password.length} chars</span></div>;
+  return <div className="flex items-center gap-2"><StrengthMeter value={meterValue(q.data)} /><span className="text-2xs text-muted-foreground">{password.length} chars</span></div>;
 }
 
 function EditorForm({ type, existing, onDone, onCancel }: { type: number; existing?: CipherView; onDone: (id: string) => void; onCancel: () => void }) {
@@ -81,7 +82,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
   useEffect(() => () => setDraft(null), []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role=dialog], [role=menu]')) onCancel(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !overlayOpen()) onCancel(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel]);
@@ -115,7 +116,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
 
   async function trash() {
     leaving.current = true;
-    try { await send({ t: 'deleteCipher', id: existing!.id, permanent: false }); await qc.invalidateQueries(); toast('Moved to trash'); void nav({ to: '/', replace: true }); }
+    try { await send({ t: 'deleteCipher', id: existing!.id, permanent: false }); await qc.invalidateQueries(); void nav({ to: '/', replace: true }); toastUndo('Moved to trash', async () => { await send({ t: 'restoreCipher', id: existing!.id }); await qc.invalidateQueries(); }); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
 
@@ -142,8 +143,8 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
     <form onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void form.handleSubmit(); }} className="flex h-full flex-col">
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-3">
         <Button type="button" variant="ghost" size="icon" aria-label="Cancel" onClick={onCancel}><X /></Button>
-        <h2 className="min-w-0 flex-1 truncate font-display text-base font-bold">{existing ? 'Edit' : 'New'} {typeLabel(type).toLowerCase()}</h2>
-        <form.Subscribe selector={(s) => s.isDirty}>{(dirty) => dirty && <span className="text-[11.5px] text-muted-foreground">Unsaved</span>}</form.Subscribe>
+        <h2 className="min-w-0 flex-1 truncate font-display text-lg font-bold">{existing ? 'Edit' : 'New'} {typeLabel(type).toLowerCase()}</h2>
+        <form.Subscribe selector={(s) => s.isDirty}>{(dirty) => dirty && <span className="text-xs text-muted-foreground">Unsaved</span>}</form.Subscribe>
       </header>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
@@ -163,10 +164,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
           </form.Field>
           <form.Field name="folderId">{(f) => (
             <Row label="Folder" htmlFor="f-folder">
-              <select id="f-folder" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} className={select}>
-                <option value="">No folder</option>
-                {list?.folders.map((fo) => <option key={fo.id} value={fo.id}>{fo.name}</option>)}
-              </select>
+              <Select id="f-folder" value={f.state.value} onChange={f.handleChange} options={[['', 'No folder'], ...(list?.folders ?? []).map((fo) => [fo.id, fo.name] as const)]} />
             </Row>
           )}</form.Field>
 
@@ -179,7 +177,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
               <form.Field name="password">{(f) => (
                 <Row label="Password" htmlFor="f-pass">
                   <div className="field-focus flex h-10 items-center gap-1 rounded-lg border border-input bg-card pl-3 pr-1">
-                    <input id="f-pass" autoComplete="off" spellCheck={false} type={shown ? 'text' : 'password'} className="h-full min-w-0 flex-1 bg-transparent font-mono text-[13.5px] outline-none" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />
+                    <input id="f-pass" autoComplete="off" spellCheck={false} type={shown ? 'text' : 'password'} className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm outline-none" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} />
                     <Button type="button" variant="ghost" size="icon" aria-label={shown ? 'Hide password' : 'Show password'} onClick={() => setShown(!shown)}>{shown ? <EyeOff /> : <Eye />}</Button>
                     <Button type="button" variant={gen ? 'default' : 'ghost'} size="icon" aria-label="Generate password" aria-expanded={gen} onClick={() => setGen((g) => !g)}><WandSparkles /></Button>
                   </div>
@@ -199,10 +197,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
                       <div key={i} className="flex items-center gap-1.5">
                         <form.Field name={`uris[${i}].uri`}>{(uf) => <Input aria-label={`Website ${i + 1}`} placeholder="https://" value={uf.state.value} onChange={(e) => uf.handleChange(e.target.value)} />}</form.Field>
                         <form.Field name={`uris[${i}].match`}>{(mf) => (
-                          <select aria-label={`Match for website ${i + 1}`} className={cn(select, 'w-[104px] shrink-0')} value={mf.state.value ?? ''} onChange={(e) => mf.handleChange(e.target.value === '' ? null : Number(e.target.value))}>
-                            <option value="">Default</option>
-                            {MATCHES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                          </select>
+                          <Select aria-label={`Match for website ${i + 1}`} className="w-[104px] shrink-0" value={mf.state.value ?? -1} onChange={(v) => mf.handleChange(v === -1 ? null : v)} options={[[-1, 'Default'], ...MATCHES]} />
                         )}</form.Field>
                         <Button type="button" variant="ghost" size="icon" aria-label={`Remove website ${i + 1}`} onClick={() => f.removeValue(i)}><X /></Button>
                       </div>
@@ -214,7 +209,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
               {existing?.login?.fido2Credentials.map((p) => (
                 <div key={p.credentialId} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
                   <span className="grid size-8 place-items-center rounded-md bg-brand text-brand-foreground"><KeyRound className="size-3.5" /></span>
-                  <div className="min-w-0"><div className="text-[13px] font-semibold">Passkey</div><div className="truncate text-xs text-muted-foreground">{p.userName || p.rpId} · {p.rpId}</div></div>
+                  <div className="min-w-0"><div className="text-sm font-semibold">Passkey</div><div className="truncate text-xs text-muted-foreground">{p.userName || p.rpId} · {p.rpId}</div></div>
                 </div>
               ))}
             </>
@@ -269,10 +264,10 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
 
           <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
             <form.Field name="favorite">{(f) => (
-              <label className="flex h-11 items-center justify-between gap-4 px-3.5 text-[13px]">Favorite<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Favorite" /></label>
+              <label className="flex h-11 items-center justify-between gap-4 px-3.5 text-sm">Favorite<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Favorite" /></label>
             )}</form.Field>
             <form.Field name="reprompt">{(f) => (
-              <label className="flex h-11 items-center justify-between gap-4 px-3.5 text-[13px]">Ask for master password before use<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Require master password" /></label>
+              <label className="flex h-11 items-center justify-between gap-4 px-3.5 text-sm">Ask for master password before use<Switch checked={f.state.value} onCheckedChange={(v) => f.handleChange(v)} aria-label="Require master password" /></label>
             )}</form.Field>
           </div>
           {error && <p role="alert" className="text-xs text-destructive-text">{error}</p>}

@@ -3,7 +3,7 @@
 //   docker run -d --name vw-tf --network host -v /tmp/vaulty/vw-tf-data:/data -e ROCKET_PORT=8081 -e DOMAIN=https://localhost:8081 \
 //     -e SIGNUPS_ALLOWED=true -e LOGIN_RATELIMIT_SECONDS=1 -e LOGIN_RATELIMIT_MAX_BURST=1000 -e YUBICO_CLIENT_ID=12345 \
 //     -e YUBICO_SECRET_KEY=c2VjcmV0c2VjcmV0c2VjcmV0c2U= -e YUBICO_SERVER=http://localhost:9300/wsapi/2.0/verify \
-//     -e SMTP_HOST=localhost -e SMTP_PORT=2525 -e SMTP_SECURITY=off -e SMTP_FROM=vw@vaulty.local vaultwarden/server:latest
+//     -e SMTP_HOST=localhost -e SMTP_PORT=2525 -e SMTP_SECURITY=off -e SMTP_FROM=vw@vaulty.local vaultwarden/server:1.37.5
 // Needs scripts/mocks.ts (TLS mock Yubico on :9300, SMTP sink on :2525) and a self-signed cert trusted via SSL_CERT_FILE; see scripts/e2e-twofactor.ts.
 import { PureCrypto } from '../packages/core/node_modules/@bitwarden/sdk-internal';
 import { writeFileSync } from 'node:fs';

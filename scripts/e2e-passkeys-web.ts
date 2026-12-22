@@ -60,7 +60,7 @@ if (made) {
   ok(/You're logged in/i.test(body2), 'webauthn.io shows "You\'re logged in!" after a passkey sign-in', body2.slice(0, 300));
   await site.screenshot({ path: `${OUT}20-webauthn-io-authenticated.png` });
 
-  // Detail view shows the passkey, in the real two-pane popup
+  // Detail view shows the passkey, in the popup
   const pop = await browser.newPage();
   await pop.setViewport({ width: 720, height: 520, deviceScaleFactor: 2 });
   await pop.goto(`chrome-extension://${id}/popup.html`);

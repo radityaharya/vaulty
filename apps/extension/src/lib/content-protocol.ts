@@ -30,7 +30,8 @@ export type CReq =
   | { c: 'openVault' }
   | { c: 'pkCreate'; opts: PkCreateOpts }
   | { c: 'pkGet'; opts: PkGetOpts }
-  | { c: 'pkAbort'; id: string };
+  | { c: 'pkAbort'; id: string }
+  | { c: 'pkAvailable' };
 
 export interface CState { status: Status; autofillMenu: boolean; savePrompt: boolean; theme: Settings['theme'] }
 export interface CMatch { id: string; name: string; username: string; hasTotp: boolean; reprompt: boolean }
@@ -70,7 +71,7 @@ export function parseCReq(raw: unknown): CReq | null {
   if (!raw || typeof raw !== 'object') return null;
   const m = raw as Record<string, unknown>;
   switch (m.c) {
-    case 'state': case 'pending': case 'neverSave': case 'dismissPending': case 'generate': case 'openVault':
+    case 'state': case 'pending': case 'neverSave': case 'dismissPending': case 'generate': case 'openVault': case 'pkAvailable':
       return { c: m.c };
     case 'savePending':
       return m.name === undefined ? { c: 'savePending' } : text(m.name, 200) ? { c: 'savePending', name: m.name } : null;

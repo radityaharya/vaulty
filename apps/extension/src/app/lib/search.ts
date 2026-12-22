@@ -23,6 +23,18 @@ export function applyScope(items: ListItem[], scope: Scope): ListItem[] {
   return live;
 }
 
+/** Live counts for every scope, in one pass. Scopes without items are left out. */
+export function scopeCounts(items: ListItem[]): Map<Scope, number> {
+  const n = new Map<Scope, number>();
+  const add = (s: Scope) => n.set(s, (n.get(s) ?? 0) + 1);
+  for (const i of items) {
+    if (i.deleted) { add('trash'); continue; }
+    add('all'); add(`type:${i.type}`); add(i.folderId ? `folder:${i.folderId}` : 'nofolder');
+    if (i.favorite) add('favorites');
+  }
+  return n;
+}
+
 export function scopeLabel(scope: Scope, folders: { id: string; name: string }[]): string {
   if (scope === 'all') return 'All items';
   if (scope === 'favorites') return 'Favorites';

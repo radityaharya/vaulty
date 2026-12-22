@@ -13,7 +13,7 @@ export function OtpRing({ remaining, period = 30, size = 22, className, showSeco
         <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round"
           strokeDasharray={`${(remaining / period) * c} ${c}`} transform="rotate(-90 8 8)" />
       </svg>
-      {showSeconds && <b className="absolute inset-0 flex items-center justify-center font-mono text-[11px]">{remaining}</b>}
+      {showSeconds && <b className="absolute inset-0 flex items-center justify-center font-mono text-2xs">{remaining}</b>}
       <span className="sr-only">{remaining} seconds left</span>
     </span>
   )

@@ -99,7 +99,7 @@ const site = await browser.newPage();
 trackErrors(site, errors);
 await site.goto(ORIGIN + '/');
 await sleep(500);
-const hooked = await site.evaluate(() => navigator.credentials.create.toString().includes('isWebauthn') || (navigator.credentials as any).__vaulty === true);
+const hooked = await site.evaluate(() => !navigator.credentials.create.toString().includes('[native code]'));
 ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 
 // ---------- 1. create: choose "Create a new login"
@@ -234,7 +234,11 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 
 // ---------- 9. setting off => untouched, falls through to the browser
 {
+  const available = () => site.evaluate(() => PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+  const on = await available();
   await send(ext, { t: 'setSettings', patch: { passkeys: false } });
+  const off = await available();
+  ok(on && !off, 'the page is told a platform authenticator exists only while Vaulty handles passkeys', { on, off });
   const res = await site.evaluate(async () => {
     const c = new AbortController(); setTimeout(() => c.abort(), 1500);
     return navigator.credentials.get({ publicKey: { challenge: new Uint8Array(8), rpId: 'localhost' }, signal: c.signal }).then(() => 'resolved', (e) => e.name);

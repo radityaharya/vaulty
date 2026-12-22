@@ -50,7 +50,7 @@
 }
 .row:hover { background: var(--accent); }
 .row[aria-selected="true"] { background: var(--brand); color: var(--brand-foreground); box-shadow: inset 0 0 0 1.5px var(--brand-foreground); }
-.row[aria-selected="true"] .sub { color: #2E3A10; }
+.row[aria-selected="true"] .sub { color: var(--brand-foreground-muted); }
 .avatar {
   width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none;
   font: 700 13px/1 "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; background: var(--tile); color: var(--brand);

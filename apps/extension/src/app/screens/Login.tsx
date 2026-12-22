@@ -101,11 +101,11 @@ export function Login() {
           </header>
 
           <div className="px-5 pt-[18px]">
-            <span aria-hidden className="flex size-[52px] -rotate-6 items-center justify-center rounded-[15px] bg-brand text-brand-foreground"><ShieldCheck className="size-6" /></span>
-            <h1 className="mt-[18px] font-display text-[26px] font-bold leading-[1.1]">
+            <span aria-hidden className="flex size-[52px] -rotate-6 items-center justify-center rounded-xl bg-brand text-brand-foreground"><ShieldCheck className="size-6" /></span>
+            <h1 className="mt-[18px] font-display text-2xl font-bold leading-[1.1]">
               {boxes ? 'Enter the 6-digit code' : external_ ? 'Confirm it\u2019s you' : provider === TwoFactorProvider.RecoveryCode ? 'Use a recovery code' : 'Verify with your YubiKey'}
             </h1>
-            <p data-testid="auth-subtitle" className="mt-2 text-[13px] text-muted-foreground">
+            <p data-testid="auth-subtitle" className="mt-2 text-sm text-muted-foreground">
               {NAMES[provider] ?? 'Verification required'} for <b className="font-semibold text-foreground">{email}</b>
             </p>
           </div>
@@ -134,7 +134,7 @@ export function Login() {
           <div className="px-5 pt-[18px]">
             <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card py-3 pl-3.5 pr-3">
               <label htmlFor="remember" className="flex-1">
-                <div className="text-[13px] font-semibold">Remember this device</div>
+                <div className="text-sm font-semibold">Remember this device</div>
                 <div className="text-xs text-muted-foreground">Skip codes here for 30 days</div>
               </label>
               <Switch id="remember" aria-label="Remember this device" checked={remember} onCheckedChange={setRemember} />
@@ -168,8 +168,8 @@ export function Login() {
     <AuthFrame>
       <section className="relative mx-3 mt-3 flex h-[196px] flex-col overflow-hidden rounded-2xl bg-brand px-4 pb-5 pt-4 text-brand-foreground">
         <div className="flex items-center gap-[9px]">
-          <span aria-hidden className="flex size-[30px] items-center justify-center rounded-[9px] bg-tile text-brand"><Lock className="size-[15px]" /></span>
-          <span className="font-display text-[17px] font-bold">Vaulty</span>
+          <span aria-hidden className="flex size-[30px] items-center justify-center rounded-sm bg-tile text-brand"><Lock className="size-[15px]" /></span>
+          <span className="font-display text-lg font-bold">Vaulty</span>
           <span className="flex-1" />
           <button type="button" onClick={openSettings} aria-label={`Server ${host}. Change in settings`}
             className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-brand-foreground/10 px-2.5 text-xs font-medium hover:bg-brand-foreground/15">
@@ -177,8 +177,8 @@ export function Login() {
           </button>
         </div>
         <span className="flex-1" />
-        <h1 className="font-display text-[34px] font-bold leading-none">Welcome<br />back.</h1>
-        <p data-testid="auth-subtitle" className="mt-2 text-[13px] text-[#2E3A10]">Log in to unlock your vault.</p>
+        <h1 className="font-display text-3xl font-bold leading-none">Welcome<br />back.</h1>
+        <p data-testid="auth-subtitle" className="mt-2 text-sm text-brand-foreground-muted">Log in to unlock your vault.</p>
       </section>
 
       <form onSubmit={submit} className="flex flex-col gap-3 px-4 pt-[18px]">

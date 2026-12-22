@@ -25,11 +25,21 @@
   --brand-text: #486100;          /* lime-flavoured text and links · 6.3:1 */
   --brand-on-primary: #C9F25D;    /* lime details inside ink buttons */
   --tile: #16140F;                /* dark item tiles */
+  --brand-foreground-muted: #2E3A10; /* quieter line on lime, both themes */
+
+  --night: #16140F;               /* blocks that stay dark in both themes: rail, toast, generator */
+  --night-raised: #2A2822;
+  --night-foreground: #F5F3EE;
+  --night-muted: #B9B4A7;
+  --peach: #FFB38A;
+  --star: #D99A1B;
+
 
   --destructive: #C2410C;         /* fills: white text 5.2:1 */
   --destructive-text: #B23A0C;    /* 5.4:1 */
   --destructive-soft: #FDE4D6;
   --success: #2F7A45;             /* 4.75:1 */
+  --warning: #8A5A00;
 
   --border: #E2DED4;              /* decorative dividers only */
   --input: #8F897B;               /* control borders · 3.1:1 (WCAG 1.4.11) */
@@ -68,6 +78,8 @@
   --destructive-text: #FF8A5C;    /* 8.1:1 */
   --destructive-soft: #3A1E12;
   --success: #6FD08F;
+  --warning: #F5C460;
+  --night: #1C1A16;
 
   --border: #2E2B25;
   --input: #6B665A;               /* 3.0:1 on cards */

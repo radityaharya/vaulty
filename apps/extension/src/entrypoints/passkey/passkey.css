@@ -1,2 +1,5 @@
 html, body, #root { height: 100%; }
 body { margin: 0; overflow: hidden; }
+/* In the card the page is as tall as its content, and the frame follows. */
+html.card, html.card body, html.card #root { height: auto; }
+html.card body { overflow: auto; background-color: var(--popover); }

@@ -1,4 +1,4 @@
-import { launch, send, seed, totp, freshTotpWindow, trackErrors } from './lib';
+import { launch, passkeyCard, send, seed, totp, freshTotpWindow, trackErrors } from './lib';
 const OUT = new URL('../docs/screenshots/', import.meta.url).pathname;
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string, extra?: unknown) => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'} ${m}${!c && extra !== undefined ? ' :: ' + JSON.stringify(extra) : ''}`); };
@@ -13,27 +13,21 @@ await send(ext, { t: 'setSettings', patch: { serverUrl: seed.server, passkeys: t
 await freshTotpWindow();
 let r = await send(ext, { t: 'login', email: seed.email, password: seed.password });
 if (r.data?.twoFactor) r = await send(ext, { t: 'login', email: seed.email, password: seed.password, twoFactor: { provider: 0, token: totp(seed.totpSecret), remember: false } });
-ok(r.ok, 'logged in');
+ok(r.ok, 'logged in', r);
 
 const site = await browser.newPage();
 await site.setViewport({ width: 1100, height: 900 });
 await site.goto('https://webauthn.io/', { waitUntil: 'domcontentloaded', timeout: 60000 });
 await site.waitForSelector('#register-button', { timeout: 30000 });
 
-async function approval(trigger: () => Promise<void>) {
-  const wait = browser.waitForTarget((t) => t.url().includes('passkey.html'), { timeout: 15000 });
-  await trigger();
-  const p = (await (await wait).asPage())!;
-  await p.setViewport({ width: 420, height: 580 });
-  await p.waitForSelector('[data-testid=pk-origin]', { timeout: 10000 });
-  return p;
-}
+const approval = async (act: () => Promise<void>) => (await passkeyCard(site, act, 15000))!;
 const user = `vaulty${Date.now().toString(36)}`;
 await site.type('#input-email', user);
+await sleep(800); await site.evaluate(() => (document.activeElement as HTMLElement).blur()); await sleep(300); // our own menu covers the button
 
 const win = await approval(() => site.click('#register-button'));
 ok((await win.$eval('[data-testid=pk-origin]', (e) => e.textContent)) === 'webauthn.io', 'prompt shows webauthn.io');
-await win.screenshot({ path: `${OUT}17-passkey-webauthn-io-create.png` });
+await site.screenshot({ path: `${OUT}17-passkey-webauthn-io-create.png` });
 await win.click('[data-testid=pk-approve]');
 await site.waitForFunction(() => /success|registered/i.test(document.body.innerText), { timeout: 15000 }).catch(() => {});
 await sleep(1000);
@@ -51,7 +45,7 @@ if (made) {
   ok(!!f && f.rpId === 'webauthn.io', 'credential with rpId webauthn.io stored on login.fido2Credentials', c.login.fido2Credentials?.map((x: any) => ({ rp: x.rpId, u: x.userName })));
 
   const win2 = await approval(() => site.click('#login-button'));
-  await win2.screenshot({ path: `${OUT}19-passkey-webauthn-io-get.png` });
+  await site.screenshot({ path: `${OUT}19-passkey-webauthn-io-get.png` });
   await win2.click('[data-testid=pk-approve]');
   await site.waitForFunction(() => /logged in/i.test(document.body.innerText), { timeout: 15000 }).catch(() => {});
   await sleep(1000);

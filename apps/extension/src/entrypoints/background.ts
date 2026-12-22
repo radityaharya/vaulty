@@ -1,5 +1,5 @@
 import { session } from '@/background/session';
-import { pkDecide, pkVerify, pkView, registerPasskeyListeners } from '@/background/passkeys';
+import { claimCard, isPasskeyCard, pkDecide, pkPopout, pkSize, pkVerify, pkView, registerPasskeyListeners } from '@/background/passkeys';
 import { registerTwoFactorListeners, tfResult, tfView } from '@/background/twofactor';
 import { flushClipboard, scheduleClipboardClear } from '@/background/clipboard';
 import { forgetIcons, siteIcons } from '@/background/icons';
@@ -48,6 +48,8 @@ async function handle(req: Req): Promise<unknown> {
     case 'grantItem': return session.grantItem(req.id, req.password);
     case 'touch': return session.touch();
     case 'pkRequest': return pkView(req.req);
+    case 'pkPopout': return pkPopout(req.req, req.pick);
+    case 'pkSize': return pkSize(req.req, req.height);
     case 'pkVerify': return pkVerify(req.req, req.cipherId, req.password);
     case 'pkDecide': await pkDecide(req.req, { action: req.action, cipherId: req.cipherId, credentialId: req.credentialId }); return null;
     case 'saveCipher':
@@ -191,6 +193,14 @@ export default defineBackground(() => {
       );
       return true;
     };
+    // Our passkey page inside a web page. It can only work on the one request it was opened for.
+    if (isPasskeyCard(sender)) {
+      const req = parseReq(raw);
+      if (req?.t === 'getSettings') return respond(handle(req));
+      if (req?.t === 'pkRequest' || req?.t === 'pkDecide' || req?.t === 'pkPopout' || req?.t === 'pkSize') return respond((async () => { claimCard(req.req, sender); return handle(req); })());
+      sendResponse({ ok: false, error: 'bad request' } satisfies Res);
+      return false;
+    }
     // Content scripts (running in web pages) get only the narrow, URL-checked API; never the full vault protocol.
     if (sender.tab?.url?.startsWith('http') || sender.url?.startsWith('http')) {
       const creq = parseCReq(raw);

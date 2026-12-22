@@ -23,7 +23,7 @@
 .root button { cursor: pointer; text-align: left; appearance: none; -webkit-appearance: none; }
 .root [hidden] { display: none !important; }
 
-.trigger, .menu, .card, .prompt { pointer-events: auto; }
+.trigger, .menu, .card, .prompt, .passkey.shown { pointer-events: auto; }
 .trigger {
   position: fixed; z-index: 1; width: 22px; height: 22px; border-radius: 6px;
   display: grid; place-items: center; color: var(--brand); background: var(--tile);
@@ -41,7 +41,7 @@
 }
 .menu.up { transform-origin: bottom left; }
 @keyframes vaulty-pop { from { opacity: 0; transform: translateY(-3px) scale(0.98); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .menu, .prompt { animation: none; } .trigger { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .menu, .prompt, .root .passkey.shown { animation: none; } .trigger { transition: none; } }
 
 .list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px; }
 .foot { display: flex; gap: 4px; padding: 4px; border-top: 1px solid var(--border); background: var(--panel); }
@@ -106,6 +106,14 @@
   border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow-float); display: grid; gap: 10px;
   animation: vaulty-slide 180ms ease-out both;
 }
+.root .passkey {
+  position: fixed; z-index: 2147483647; top: 12px; right: 12px; width: min(338px, calc(100vw - 24px)); height: 200px; max-height: calc(100vh - 24px);
+  background: var(--popover); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow-float);
+  opacity: 0; pointer-events: none; /* not visibility: Chrome does not lay out a hidden frame, and the card has to measure itself */
+}
+.root .passkey.shown { opacity: 1; pointer-events: auto; animation: vaulty-slide 180ms ease-out both; }
+.root .passkey:focus-visible { outline: none; }
+.asking .prompt { display: none; }
 @keyframes vaulty-slide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .prompt .top { display: flex; align-items: center; gap: 10px; }
 .prompt .title { font: 700 15px/1.2 "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; }

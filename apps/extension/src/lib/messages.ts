@@ -49,6 +49,9 @@ export type Req =
   | { t: 'pkRequest'; req: string }
   | { t: 'pkVerify'; req: string; cipherId: string | null; password: string }
   | { t: 'pkDecide'; req: string; action: 'approve' | 'cancel' | 'fallback'; cipherId: string | null; credentialId: string | null }
+  /** From the card: carry on in a Vaulty window, where the master password can be typed. `pick` is the chosen row. */
+  | { t: 'pkPopout'; req: string; pick: number | null }
+  | { t: 'pkSize'; req: string; height: number }
   | { t: 'generate'; kind: 'password'; opts: PasswordOptions }
   | { t: 'generate'; kind: 'passphrase'; opts: PassphraseOptions };
 
@@ -258,6 +261,10 @@ export function parseReq(raw: unknown): Req | null {
       return parseGenerate(m);
     case 'pkRequest':
       return isStr(m.req) && m.req.length <= 64 ? { t: 'pkRequest', req: m.req } : null;
+    case 'pkPopout':
+      return isStr(m.req) && m.req.length <= 64 && (m.pick === null || (Number.isInteger(m.pick) && (m.pick as number) >= 0)) ? { t: 'pkPopout', req: m.req, pick: m.pick as number | null } : null;
+    case 'pkSize':
+      return isStr(m.req) && m.req.length <= 64 && Number.isInteger(m.height) && (m.height as number) > 0 && (m.height as number) <= 4000 ? { t: 'pkSize', req: m.req, height: m.height as number } : null;
     case 'pkVerify':
       return isStr(m.req) && m.req.length <= 64 && (m.cipherId === null || isStr(m.cipherId)) && isStr(m.password) ? { t: 'pkVerify', req: m.req, cipherId: m.cipherId, password: m.password } : null;
     case 'pkDecide': {

@@ -107,10 +107,14 @@ export function parseCReq(raw: unknown): CReq | null {
 }
 
 /** Background -> content script. Sent only by our own background (checked via sender.id). */
-export type BgToContent = { v: 'state-changed' } | { v: 'open-menu' } | { v: 'fill-generated' } | { v: 'fill-login'; id: string };
+export type BgToContent = { v: 'state-changed' } | { v: 'open-menu' } | { v: 'fill-generated' } | { v: 'fill-login'; id: string }
+  /** The passkey card: show it for a request, fit it to its content, take it away. */
+  | { v: 'passkey'; req: string } | { v: 'passkey-size'; req: string; height: number } | { v: 'passkey-close'; req: string };
 export function parseBgToContent(raw: unknown): BgToContent | null {
   if (!raw || typeof raw !== 'object') return null;
-  const { v, id } = raw as { v?: unknown; id?: unknown };
+  const { v, id, req, height } = raw as { v?: unknown; id?: unknown; req?: unknown; height?: unknown };
+  if (v === 'passkey' || v === 'passkey-close') return isStr(req) && req.length <= 64 ? { v, req } : null;
+  if (v === 'passkey-size') return isStr(req) && req.length <= 64 && typeof height === 'number' && height > 0 && height <= 4000 ? { v, req, height } : null;
   if (v === 'fill-login') return typeof id === 'string' && id.length <= 64 ? { v, id } : null;
   return v === 'state-changed' || v === 'open-menu' || v === 'fill-generated' ? { v } : null;
 }

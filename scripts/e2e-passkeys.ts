@@ -1,6 +1,5 @@
-import type { Browser, Page } from 'puppeteer-core';
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
-import { launch, send, seed, totp, freshTotpWindow, trackErrors } from './lib';
+import { launch, send, seed, totp, freshTotpWindow, trackErrors, passkeyCard, passkeyFrame, passkeyWindow, passkeyWindows } from './lib';
 import { writeFileSync } from 'node:fs';
 
 const OUT = new URL('../docs/screenshots/', import.meta.url).pathname;
@@ -84,18 +83,9 @@ const cleanup = async () => {
 };
 await cleanup();
 
-async function approvalWindow(b: Browser, trigger: () => void): Promise<Page> {
-  const wait = b.waitForTarget((t) => t.url().includes('passkey.html'), { timeout: 10000 });
-  trigger();
-  const t = await wait;
-  const p = (await t.asPage())!;
-  await p.setViewport({ width: 420, height: 580 });
-  await p.waitForSelector('[data-testid=pk-origin], form', { timeout: 8000 });
-  await sleep(800); // the window ignores input for a moment after opening
-  return p;
-}
-
 const site = await browser.newPage();
+await site.setViewport({ width: 900, height: 620 });
+const card = async (act: () => void) => (await passkeyCard(site, act))!;
 trackErrors(site, errors);
 await site.goto(ORIGIN + '/');
 await sleep(500);
@@ -105,10 +95,10 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 // ---------- 1. create: choose "Create a new login"
 {
   let result: any;
-  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('reg')).then((x) => (result = x)); });
-  ok((await win.$eval('[data-testid=pk-origin]', (e) => e.textContent)) === 'localhost', 'approval window shows the relying party');
-  ok((await win.$eval('[data-testid=pk-full-origin]', (e) => e.textContent)) === ORIGIN, 'approval window shows the requesting origin');
-  await win.screenshot({ path: `${OUT}passkey-save.png` });
+  const win = await card(() => { void site.evaluate(() => (window as any).run('reg')).then((x) => (result = x)); });
+  ok((await win.$eval('[data-testid=pk-origin]', (e) => e.textContent)) === 'localhost', 'passkey card shows the relying party');
+  ok((await win.$eval('[data-testid=pk-full-origin]', (e) => e.textContent)) === ORIGIN, 'passkey card shows the requesting origin');
+  await site.screenshot({ path: `${OUT}passkey-save.png` });
   await win.click('[data-testid=pk-approve]');
   for (let i = 0; i < 100 && !result; i++) await sleep(100);
   ok(result?.verified === true, 'relying party verified the registration server-side', result);
@@ -134,11 +124,11 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 // ---------- 2. get: sign in with the stored passkey
 {
   let result: any;
-  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
+  const win = await card(() => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
   const choices = await win.$$('[data-testid=pk-choice]');
-  ok(choices.length === 1, 'approval window lists exactly the passkeys for this site', choices.length);
-  await win.screenshot({ path: `${OUT}passkey-sign-in.png` });
-  await win.keyboard.press('Enter').catch(() => {}); // keyboard-first: Enter approves; the window closes on keydown so the keyup hits a closed target
+  ok(choices.length === 1, 'passkey card lists exactly the passkeys for this site', choices.length);
+  await site.screenshot({ path: `${OUT}passkey-sign-in.png` });
+  await site.keyboard.press('Enter').catch(() => {}); // keyboard-first: Enter approves; the window closes on keydown so the keyup hits a closed target
   for (let i = 0; i < 100 && !result; i++) await sleep(100);
   ok(result?.verified === true, 'relying party verified the assertion signature server-side', result);
   ok(result?.isPKC && result?.isAsr, 'page receives real PublicKeyCredential / AuthenticatorAssertionResponse objects', result);
@@ -147,9 +137,9 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 // ---------- 3. second registration for the same account reuses the passkey list (excludeCredentials)
 {
   let res: any;
-  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('reg')).then((x) => (res = x)); });
-  ok(!!(await win.$('[data-testid=pk-existing]')) && !(await win.$('[data-testid=pk-choice]')), 'registering again opens a window that says there already is a passkey');
-  await win.screenshot({ path: `${OUT}passkey-exists.png` });
+  const win = await card(() => { void site.evaluate(() => (window as any).run('reg')).then((x) => (res = x)); });
+  ok(!!(await win.$('[data-testid=pk-existing]')) && !(await win.$('[data-testid=pk-choice]')), 'registering again shows a card that says there already is a passkey');
+  await site.screenshot({ path: `${OUT}passkey-exists.png` });
   await win.click('[data-testid=pk-approve]').catch(() => {});
   for (let i = 0; i < 60 && !res; i++) await sleep(100);
   ok(res?.error === 'InvalidStateError', 'excludeCredentials honoured: registering the same passkey again is refused', res);
@@ -158,24 +148,24 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 // ---------- 4. cancel
 {
   let result: any;
-  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
-  await win.keyboard.press('Escape').catch(() => {});
+  const win = await card(() => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
+  await site.keyboard.press('Escape').catch(() => {});
   for (let i = 0; i < 60 && !result; i++) await sleep(100);
   ok(result?.error === 'NotAllowedError', 'cancel gives the page a NotAllowedError', result);
 }
 {
-  const before = browser.targets().filter((t) => t.url().includes('passkey.html')).length;
+  const before = passkeyFrame(site) ? 1 : 0;
   const res = await site.evaluate(() => (window as any).run('auth'));
-  ok(res?.error === 'NotAllowedError' && before === 0, 'a page cannot reopen the window right after a refusal', res);
+  ok(res?.error === 'NotAllowedError' && before === 0, 'a page cannot reopen the card right after a refusal', res);
   await sleep(3200);
 }
-// closing the window is a cancel too
+// so is the close button
 {
   let result: any;
-  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
-  await win.close();
+  const win = await card(() => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
+  await win.click('[aria-label=Close]').catch(() => {});
   for (let i = 0; i < 60 && !result; i++) await sleep(100);
-  ok(result?.error === 'NotAllowedError', 'closing the window is also a NotAllowedError', result);
+  ok(result?.error === 'NotAllowedError', 'the close button is also a NotAllowedError', result);
 }
 
 // ---------- 5. page aborts via AbortSignal
@@ -190,8 +180,8 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
   });
   ok(res === 'AbortError', 'AbortSignal rejects with AbortError', res);
   await sleep(500);
-  const open = browser.targets().filter((t) => t.url().includes('passkey.html'));
-  ok(open.length === 0, 'abort closes the approval window', open.map((t) => t.url()));
+  const open = [...(passkeyFrame(site) ? ['card'] : []), ...passkeyWindows(browser).map((t) => t.url())];
+  ok(open.length === 0, 'abort closes the passkey card', open);
 }
 
 // ---------- 6. security: wrong rpId, non-WebAuthn calls pass through
@@ -210,12 +200,13 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
   await sleep(3200);
   await ext.evaluate(() => chrome.storage.session.set({ verifiedAt: 0 })); // as if the vault was unlocked long ago
   let result: any;
-  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('auth', { userVerification: 'required' })).then((x) => (result = x)); });
-  await win.click('[data-testid=pk-approve]');
-  const gate = await win.waitForSelector('[data-testid=password-gate] input', { timeout: 5000 }).catch(() => null);
-  ok(!!gate, 'userVerification "required" asks for the master password');
+  const win = await card(() => { void site.evaluate(() => (window as any).run('auth', { userVerification: 'required' })).then((x) => (result = x)); });
+  ok(!(await win.$('input')), 'the card itself never has a password field');
+  const own = await passkeyWindow(browser, () => win.click('[data-testid=pk-approve]').catch(() => {}));
+  const gate = await own?.waitForSelector('[data-testid=password-gate] input', { timeout: 5000 }).catch(() => null);
+  ok(!!gate && !passkeyFrame(site), 'userVerification "required" asks for the master password, in a Vaulty window');
   await gate?.type(seed.password);
-  await win.keyboard.press('Enter').catch(() => {});
+  await own?.keyboard.press('Enter').catch(() => {});
   for (let i = 0; i < 100 && !result; i++) await sleep(100);
   ok(result?.verified === true, 'and then signs in', result);
 }
@@ -224,17 +215,50 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 {
   await send(ext, { t: 'lock' });
   let result: any;
-  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
-  await win.waitForSelector('input[type=password]', { timeout: 8000 });
-  ok(true, 'locked vault: approval window shows the unlock form');
-  await win.screenshot({ path: `${OUT}passkey-locked.png` });
-  await win.type('input[type=password]', seed.password);
-  await win.keyboard.press('Enter');
-  await win.waitForSelector('[data-testid=pk-choice]', { timeout: 15000 });
+  const win = await card(() => { void site.evaluate(() => (window as any).run('auth')).then((x) => (result = x)); });
+  await site.screenshot({ path: `${OUT}passkey-locked.png` });
+  const own = (await passkeyWindow(browser, () => win.click('[data-testid=pk-unlock]').catch(() => {})))!;
+  await own.waitForSelector('input[type=password]', { timeout: 8000 });
+  ok(true, 'locked vault: the card opens a Vaulty window with the unlock form');
+  await own.type('input[type=password]', seed.password);
+  await own.keyboard.press('Enter');
+  await own.waitForSelector('[data-testid=pk-choice]', { timeout: 15000 });
   await sleep(800);
-  await win.click('[data-testid=pk-approve]');
+  await own.click('[data-testid=pk-approve]').catch(() => {});
   for (let i = 0; i < 100 && !result; i++) await sleep(100);
   ok(result?.verified === true, 'unlock in the window, then sign in: verified server-side', result);
+}
+
+// ---------- pages that get in the way
+{
+  const get = () => void site.evaluate(() => { (window as any).r = 'waiting'; void (window as any).run('auth').then((x: any) => ((window as any).r = x)); });
+  const answer = () => site.evaluate(() => (window as any).r);
+  await site.evaluate((src) => { const i = document.createElement('iframe'); i.id = 'own'; i.src = src; document.body.append(i); }, `chrome-extension://${id}/passkey.html?req=x`);
+  await sleep(1000);
+  const own = await passkeyFrame(site)?.evaluate(() => document.body.innerText);
+  ok(own === 'This request has expired', 'a page that loads the passkey page itself gets nothing', own);
+  await site.evaluate(() => document.getElementById('own')!.remove());
+
+  let win = await card(get);
+  await site.evaluate(() => { const c = document.createElement('div'); c.id = 'cover'; c.popover = 'manual'; c.style.cssText = 'inset:0;width:100vw;height:100vh;margin:0;border:0;background:#fff;pointer-events:none'; document.body.append(c); c.showPopover(); });
+  await sleep(400);
+  await win.click('[data-testid=pk-approve]'); await sleep(1200);
+  ok((await answer()) === 'waiting' && !!(await win.$('[role=alert]')), 'a click on a covered card does not count', await answer());
+  await site.evaluate(() => document.getElementById('cover')!.remove()); await sleep(400);
+  await win.click('[data-testid=pk-approve]').catch(() => {}); await sleep(1200);
+  ok((await answer())?.verified === true, 'and works once nothing is in front', await answer());
+
+  await site.evaluate(() => { const d = document.createElement('dialog'); d.id = 'dlg'; document.body.append(d); d.showModal(); });
+  const w = await passkeyWindow(browser, get);
+  ok(!!w && !passkeyFrame(site), 'under a modal dialog the prompt opens as a window instead');
+  await w?.click('[data-testid=pk-approve]').catch(() => {}); await sleep(1200);
+  ok((await answer())?.verified === true, 'which signs in too', await answer());
+
+  await site.goto(ORIGIN + '/'); await sleep(400);
+  await card(get);
+  await site.goto(ORIGIN + '/'); await sleep(400);
+  ok(!!(await card(get)), 'leaving the page ends its request, so the next one shows a card');
+  await site.keyboard.press('Escape'); await sleep(3300);
 }
 
 // ---------- 9. setting off => untouched, falls through to the browser
@@ -249,7 +273,7 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
     return navigator.credentials.get({ publicKey: { challenge: new Uint8Array(8), rpId: 'localhost' }, signal: c.signal }).then(() => 'resolved', (e) => e.name);
   });
   await sleep(300);
-  const open = browser.targets().filter((t) => t.url().includes('passkey.html'));
+  const open = [...(passkeyFrame(site) ? ['card'] : []), ...passkeyWindows(browser).map((t) => t.url())];
   ok(open.length === 0, 'with passkeys disabled no Vaulty window opens (request goes to the browser)', { res, open: open.length });
   await send(ext, { t: 'setSettings', patch: { passkeys: true } });
 }

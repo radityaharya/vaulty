@@ -1,4 +1,4 @@
-import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type Frame, type Page } from 'puppeteer-core';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -48,4 +48,28 @@ export async function pick(page: Page, trigger: string, text: string) {
   const el = await page.evaluateHandle((t) => [...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find((o) => o.textContent === t) as HTMLElement, text);
   await el.click();
   await page.waitForFunction(() => !document.querySelector('[data-slot=select-content][data-open]'));
+}
+
+const isPk = (url: string) => url.includes('passkey.html');
+export const passkeyFrame = (page: Page): Frame | undefined => page.frames().find((f) => !f.detached && isPk(f.url()));
+export const passkeyWindows = (b: Browser) => b.targets().filter((t) => t.type() === 'page' && isPk(t.url()));
+
+/** The passkey card in the page, once it accepts input. Null if none shows up. */
+export async function passkeyCard(page: Page, act: () => unknown, ms = 6000): Promise<Frame | null> {
+  void act();
+  for (let t = 0; t < ms; t += 100) {
+    const f = passkeyFrame(page);
+    if (f && (await f.$('[data-testid=pk-origin]').catch(() => null))) { await new Promise((r) => setTimeout(r, 900)); return f; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return null;
+}
+
+/** The passkey prompt in a window of its own. */
+export async function passkeyWindow(b: Browser, act: () => unknown, ms = 10000): Promise<Page | null> {
+  const wait = b.waitForTarget((t) => t.type() === 'page' && isPk(t.url()), { timeout: ms }).then((t) => t, () => null);
+  void act();
+  const p = (await (await wait)?.asPage()) ?? null;
+  if (p) { await p.setViewport({ width: 420, height: 580 }); await p.waitForSelector('[data-testid=pk-origin], form', { timeout: 8000 }); await new Promise((r) => setTimeout(r, 800)); }
+  return p;
 }

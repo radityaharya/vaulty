@@ -1,6 +1,5 @@
 // Signing in with passkeys that another app put in the vault, and pages that ask without a click.
-import type { Page } from 'puppeteer-core';
-import { launch, send } from './lib';
+import { launch, send, passkeyCard } from './lib';
 import { account, login, PASSWORD, SERVER } from './account';
 import { createPasskey } from '../packages/core/src/fido2/authenticator';
 
@@ -34,16 +33,9 @@ let r = await send(ext, { t: 'login', email: a.email, password: PASSWORD });
 for (let i = 0; i < 6 && /Too many/.test(r.error ?? ''); i++) { await sleep(5000); r = await send(ext, { t: 'login', email: a.email, password: PASSWORD }); }
 ok(r.ok && r.data?.ok, 'logged in', r);
 
-async function prompt(act: () => Promise<unknown>): Promise<Page | null> {
-  const wait = browser.waitForTarget((t) => t.url().includes('passkey.html'), { timeout: 4000 }).then((t) => t, () => null);
-  await act();
-  const p = (await (await wait)?.asPage()) ?? null;
-  if (p) { await p.waitForSelector('[data-testid=pk-choice]'); await sleep(900); }
-  return p;
-}
 const page = await browser.newPage();
 await page.goto(`${SITE}/only`);
-let w = await prompt(() => page.click('#n'));
+let w = await passkeyCard(page, () => page.click('#n'));
 ok(!!w, 'a passkey with a "b64." id is found when the site names it');
 ok((await w?.$$('[data-testid=pk-choice]'))?.length === 1, 'only the passkey the site accepts is offered');
 await w?.click('[data-testid=pk-approve]').catch(() => {}); await sleep(800);
@@ -51,15 +43,15 @@ const used = await page.evaluate(() => (window as any).r);
 ok(used === b64Id, 'and signs in with the id the site knows', used);
 
 await page.goto(`${SITE}/any`);
-w = await prompt(() => page.click('#n'));
+w = await passkeyCard(page, () => page.click('#n'));
 ok((await w?.$$('[data-testid=pk-choice]'))?.length === 2, 'one damaged passkey does not hide the others');
-await w?.close(); await page.close(); await sleep(300);
+await page.close(); await sleep(300);
 
 const fresh = await browser.newPage();
-w = await prompt(() => fresh.goto(`${SITE}/auto`));
-ok(!!w, 'a page that asks while loading gets the Vaulty window');
-await w?.close(); await sleep(3300);
-w = await prompt(() => fresh.goto(`${SITE}/auto`));
+w = await passkeyCard(fresh, () => fresh.goto(`${SITE}/auto`));
+ok(!!w, 'a page that asks while loading gets the Vaulty card');
+await fresh.keyboard.press('Escape'); await sleep(3300);
+w = await passkeyCard(fresh, () => fresh.goto(`${SITE}/auto`));
 ok(!w, 'but only once, until the user touches the page');
 
 await a.wipe();

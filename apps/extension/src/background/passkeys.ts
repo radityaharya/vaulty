@@ -3,7 +3,7 @@ import { session } from './session';
 import { assertPasskey, createPasskey, credentialIdToWire } from '@vaulty/core/fido2/authenticator';
 import { anyMatches } from '@/lib/match';
 import { getSettings } from '@/lib/storage';
-import type { PkCreateOpts, PkGetOpts } from '@/lib/content-protocol';
+import type { BgToContent, PkCreateOpts, PkGetOpts } from '@/lib/content-protocol';
 import type { PkChoice, PkView } from '@/lib/messages';
 import type { CipherView, Fido2View } from '@vaulty/core/vault/types';
 
@@ -21,6 +21,10 @@ interface Active {
   allow: string[];
   /** Credential ids the site already has for this account. It does not want a second one next to them. */
   exclude: string[];
+  /** Asked in a card on the page, or in a window of its own. */
+  surface: 'card' | 'window';
+  /** The one document that may act as this request's card. */
+  cardDoc: string | null; shown: boolean;
   settle: (d: Decision) => void; timer: ReturnType<typeof setTimeout>;
 }
 const active = new Map<string, Active>();
@@ -69,24 +73,73 @@ const refused = new Map<number, number>();
 /** Tabs that opened a window before the user touched the page. That is allowed once, then only after a click or key press. */
 const unprompted = new Set<number>();
 
-async function open(a: Omit<Active, 'settle' | 'timer' | 'windowId' | 'verified'>): Promise<Decision & { verified: boolean }> {
-  const tabId = Number(a.pageKey.split(':')[0]);
+const tabOf = (a: Pick<Active, 'pageKey'>) => Number(a.pageKey.split(':')[0]);
+const toPage = (a: Active, msg: BgToContent): Promise<{ ok?: boolean } | null> => chrome.tabs.sendMessage(tabOf(a), msg, { frameId: 0 }).catch(() => null);
+
+async function openWindow(a: Active, pick: number | null = null) {
+  a.surface = 'window';
+  void toPage(a, { v: 'passkey-close', req: a.req });
+  try {
+    const w = await chrome.windows.create({ url: chrome.runtime.getURL(`passkey.html?req=${a.req}${pick === null ? '' : `&pick=${pick}`}`), type: 'popup', width: 420, height: 580, focused: true });
+    a.windowId = w?.id ?? null;
+    if (!active.has(a.req) && a.windowId !== null) void chrome.windows.remove(a.windowId).catch(() => {});
+  } catch { a.settle({ action: 'fallback', cipherId: null, credentialId: null }); }
+}
+
+/** Shows the card on the page. Pages that cannot show it (still loading, an open modal dialog, no frames allowed) get a window. */
+async function present(a: Active) {
+  for (let i = 0; i < 10; i++) {
+    const r = await toPage(a, { v: 'passkey', req: a.req });
+    if (!active.has(a.req)) { void toPage(a, { v: 'passkey-close', req: a.req }); return; }
+    if (r?.ok) {
+      setTimeout(() => { if (active.has(a.req) && a.surface === 'card' && !a.shown) void openWindow(a); }, 2500);
+      return;
+    }
+    if (r) break;
+    await new Promise((done) => setTimeout(done, 150));
+  }
+  if (active.has(a.req)) await openWindow(a);
+}
+
+export const isPasskeyCard = (s: chrome.runtime.MessageSender) =>
+  !!s.url?.startsWith(chrome.runtime.getURL('passkey.html')) && !!s.tab?.url?.startsWith('http');
+
+/** A page could load our passkey page itself, so a request only answers to the first card in its own tab. */
+export function claimCard(req: string, s: chrome.runtime.MessageSender): void {
+  const a = active.get(req);
+  if (!a || a.surface !== 'card' || s.tab?.id !== tabOf(a) || !s.documentId || (a.cardDoc ?? s.documentId) !== s.documentId) throw new Error('This request has expired');
+  a.cardDoc = s.documentId;
+}
+
+export async function pkPopout(req: string, pick: number | null) {
+  const a = active.get(req);
+  if (!a) throw new Error('This request has expired');
+  if (a.surface === 'card') await openWindow(a, pick);
+  return null;
+}
+
+export async function pkSize(req: string, height: number) {
+  const a = active.get(req);
+  if (a?.surface === 'card') { a.shown = true; await toPage(a, { v: 'passkey-size', req, height }); }
+  return null;
+}
+
+async function open(a: Omit<Active, 'settle' | 'timer' | 'windowId' | 'verified' | 'surface' | 'cardDoc' | 'shown'>): Promise<Decision & { verified: boolean }> {
+  const tabId = tabOf(a);
   if ([...active.values()].some((x) => x.pageKey.startsWith(`${tabId}:`))) throw notAllowed('Another passkey request is already open.');
   if (Date.now() - (refused.get(tabId) ?? 0) < 3000) throw notAllowed();
   return new Promise((resolve) => {
-    const rec: Active = { ...a, windowId: null, verified: false, settle: () => {}, timer: setTimeout(() => rec.settle({ action: 'cancel', cipherId: null, credentialId: null }), TIMEOUT_MS) };
+    const rec: Active = { ...a, windowId: null, verified: false, surface: 'card', cardDoc: null, shown: false, settle: () => {}, timer: setTimeout(() => rec.settle({ action: 'cancel', cipherId: null, credentialId: null }), TIMEOUT_MS) };
     rec.settle = (d) => {
       clearTimeout(rec.timer);
       active.delete(rec.req);
       if (d.action === 'cancel') refused.set(tabId, Date.now());
+      if (rec.surface === 'card') void toPage(rec, { v: 'passkey-close', req: rec.req });
       if (rec.windowId !== null) void chrome.windows.remove(rec.windowId).catch(() => {});
       resolve({ ...d, verified: rec.verified });
     };
     active.set(rec.req, rec);
-    void chrome.windows
-      .create({ url: chrome.runtime.getURL(`passkey.html?req=${rec.req}`), type: 'popup', width: 420, height: 580, focused: true })
-      .then((w) => { rec.windowId = w?.id ?? null; })
-      .catch(() => rec.settle({ action: 'fallback', cipherId: null, credentialId: null }));
+    void present(rec);
   });
 }
 
@@ -195,6 +248,18 @@ export async function pkDecide(reqId: string, d: Decision) {
 }
 
 export function registerPasskeyListeners() {
+  // The card holds a port open, so leaving the page (or the page removing the card) ends the request.
+  chrome.runtime.onConnect.addListener((port) => {
+    if (!port.name.startsWith('pk:') || !port.sender || !isPasskeyCard(port.sender)) return;
+    const req = port.name.slice(3);
+    try { claimCard(req, port.sender); } catch { port.disconnect(); return; }
+    port.onDisconnect.addListener(() => {
+      const a = active.get(req);
+      if (a?.surface !== 'card') return;
+      a.settle({ action: 'cancel', cipherId: null, credentialId: null });
+      refused.delete(tabOf(a));
+    });
+  });
   chrome.windows.onRemoved.addListener((windowId) => {
     for (const a of active.values()) if (a.windowId === windowId) { a.windowId = null; a.settle({ action: 'cancel', cipherId: null, credentialId: null }); }
   });

@@ -478,6 +478,9 @@ export default defineContentScript({
         fillFromPopup(m.id).then((filled) => sendResponse(filled ? { ok: true } : { ok: false, none: true }), (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : 'Could not fill' }));
         return true;
       }
+      if (m.v === 'passkey') { sendResponse({ ok: showPasskey(m.req) }); return; }
+      if (m.v === 'passkey-size') { sizePasskey(m.req, m.height); return; }
+      if (m.v === 'passkey-close') { if (passkey?.req === m.req) closePasskey(); return; }
       if (m.v === 'state-changed') refreshState();
       if (m.v === 'open-menu' && document.hasFocus()) openForActive(); // the shortcut reaches every frame
       if (m.v === 'fill-generated') {
@@ -485,6 +488,34 @@ export default defineContentScript({
         if (el instanceof HTMLInputElement && el.type === 'password') { anchor = el; kind = 'password'; void generate(); }
       }
     });
+
+    // ---------------------------------------------------------------- passkey card
+    // The card is a Vaulty page in a frame, so this page can neither read it nor click in it.
+    let passkey: { req: string; frame: HTMLIFrameElement } | null = null;
+    function closePasskey() {
+      passkey?.frame.remove(); passkey = null;
+      root.classList.remove('asking');
+    }
+    function showPasskey(req: string): boolean {
+      // A modal dialog blocks clicks on everything outside it, and that includes the card.
+      if (window !== top || document.querySelector(':modal')) return false;
+      if (passkey?.req === req) return true;
+      closePasskey(); hideAll();
+      try { ui.shadowHost.hidePopover(); } catch { /* was not open */ }
+      hardenHost(ui.shadowHost); // back on top of anything the page opened since
+      const frame = h('iframe', 'passkey', undefined, { title: 'Vaulty passkey', src: chrome.runtime.getURL(`passkey.html?req=${req}`) });
+      passkey = { req, frame };
+      root.classList.add('asking');
+      root.append(frame);
+      return true;
+    }
+    function sizePasskey(req: string, height: number) {
+      if (passkey?.req !== req) return;
+      const { frame } = passkey, first = !frame.classList.contains('shown');
+      frame.style.height = `${height + 2}px`; // its border
+      frame.classList.add('shown');
+      if (first) frame.focus({ preventScroll: true });
+    }
 
     // ---------------------------------------------------------------- save / update prompt
     let sentFor = '';

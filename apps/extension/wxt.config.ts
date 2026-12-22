@@ -23,7 +23,9 @@ export default defineConfig({
     },
     permissions: ['storage', 'alarms', 'idle', 'contextMenus', 'clipboardWrite', 'sidePanel', 'offscreen', 'webNavigation'],
     host_permissions: ['http://*/*', 'https://*/*'],
-    web_accessible_resources: [{ resources: ['fonts/instrument-sans-*.woff2', 'fonts/bricolage-grotesque.woff2', 'fonts/jetbrains-mono-*.woff2'], matches: ['http://*/*', 'https://*/*'] }],
+    web_accessible_resources: [{ resources: ['fonts/instrument-sans-*.woff2', 'fonts/bricolage-grotesque.woff2', 'fonts/jetbrains-mono-*.woff2'], matches: ['http://*/*', 'https://*/*'] },
+      // The passkey card is this page in a frame. Without the id of a running request it shows nothing.
+      { resources: ['passkey.html'], matches: ['http://*/*', 'https://*/*'] }],
     content_security_policy: {
       extension_pages: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http:; frame-src https: http:; object-src 'none'; base-uri 'none'; form-action 'none'",
     },

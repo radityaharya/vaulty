@@ -1,5 +1,5 @@
 // Cipher encrypt/decrypt. All primitives come from the SDK (see ../crypto).
-import { decryptString, encryptString, unwrapKey, wrapKey, newCipherKey } from '../crypto';
+import { decryptString, encryptString, unwrapKey, uriChecksum, wrapKey, newCipherKey } from '../crypto';
 import {
   CARD_KEYS, CipherType, IDENTITY_KEYS,
   type CipherView, type Fido2View, type WireCipher, type WireFido2, type WireField, type IdentityKey,
@@ -117,14 +117,15 @@ export function decryptCipher(w: WireCipher, ring: KeyRing): CipherView {
 
 /**
  * Encrypt a view back to wire form. New ciphers always get their own cipher key
- * (as the official clients do); existing ones keep theirs.
+ * (as the official clients do); existing ones keep theirs, along with any
+ * server fields this client does not know about.
  */
-export function encryptCipher(
+export async function encryptCipher(
   v: CipherView,
   ring: KeyRing,
-  existing?: Pick<WireCipher, 'key'>,
+  existing?: Pick<WireCipher, 'key'> & Partial<WireCipher>,
   userId?: string,
-): WireCipher {
+): Promise<WireCipher> {
   const parent = parentKey(ring, v.organizationId);
   let wrapped: string | null = existing?.key ?? null;
   let key = parent;
@@ -136,6 +137,7 @@ export function encryptCipher(
   }
 
   const out: WireCipher = {
+    ...existing,
     id: v.id,
     organizationId: v.organizationId,
     folderId: v.folderId,
@@ -163,12 +165,13 @@ export function encryptCipher(
   if (v.type === CipherType.Login && v.login) {
     const l = v.login;
     out.login = {
+      ...existing?.login,
       username: enc(l.username, key),
       password: enc(l.password, key),
       totp: enc(l.totp, key),
       passwordRevisionDate: l.passwordRevisionDate,
       autofillOnPageLoad: l.autofillOnPageLoad,
-      uris: l.uris.filter((u) => u.uri).map((u) => ({ uri: enc(u.uri, key), match: u.match, uriChecksum: null })),
+      uris: await Promise.all(l.uris.filter((u) => u.uri).map(async (u) => ({ uri: enc(u.uri, key), match: u.match, uriChecksum: enc(await uriChecksum(u.uri), key) }))),
       fido2Credentials: l.fido2Credentials.length
         ? l.fido2Credentials.map((f): WireFido2 => ({
             credentialId: enc(f.credentialId, key), keyType: enc(f.keyType, key),
@@ -196,6 +199,19 @@ export function encryptCipher(
     };
   }
   return out;
+}
+
+/** Items with their own key whose URIs lack a checksum: other Bitwarden clients would show them without websites. */
+export const needsUriRepair = (w: WireCipher): boolean =>
+  !!w.key && !!w.login?.uris?.some((u) => u.uri && !u.uriChecksum);
+
+/** Adds the missing checksums and leaves every other encrypted value as it is. */
+export async function repairUris(w: WireCipher, ring: KeyRing): Promise<WireCipher> {
+  if (!needsUriRepair(w)) return w;
+  const key = itemKey(ring, w);
+  const uris = await Promise.all(w.login!.uris!.map(async (u) =>
+    u.uri && !u.uriChecksum ? { ...u, uriChecksum: enc(await uriChecksum(decryptString(u.uri, key)), key) } : u));
+  return { ...w, login: { ...w.login!, uris } };
 }
 
 export const decryptName = (enc: string | null, key: Uint8Array): string => dec(enc, key);

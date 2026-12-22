@@ -91,6 +91,7 @@ async function approvalWindow(b: Browser, trigger: () => void): Promise<Page> {
   const p = (await t.asPage())!;
   await p.setViewport({ width: 420, height: 580 });
   await p.waitForSelector('[data-testid=pk-origin], form', { timeout: 8000 });
+  await sleep(800); // the window ignores input for a moment after opening
   return p;
 }
 
@@ -157,6 +158,12 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
   for (let i = 0; i < 60 && !result; i++) await sleep(100);
   ok(result?.error === 'NotAllowedError', 'cancel gives the page a NotAllowedError', result);
 }
+{
+  const before = browser.targets().filter((t) => t.url().includes('passkey.html')).length;
+  const res = await site.evaluate(() => (window as any).run('auth'));
+  ok(res?.error === 'NotAllowedError' && before === 0, 'a page cannot reopen the window right after a refusal', res);
+  await sleep(3200);
+}
 // closing the window is a cancel too
 {
   let result: any;
@@ -168,6 +175,7 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 
 // ---------- 5. page aborts via AbortSignal
 {
+  await sleep(3200);
   const res = await site.evaluate(async () => {
     const c = new AbortController();
     const o = await (await fetch('/auth-options')).json();
@@ -192,7 +200,21 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
   ok(pw !== 'TypeError', 'non-WebAuthn credential calls fall through to the browser', pw);
 }
 
-// ---------- 7. locked vault: window asks to unlock, then lists the passkey
+// ---------- 7. a site that requires verification gets a real one
+{
+  await sleep(3200);
+  let result: any;
+  const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('auth', { userVerification: 'required' })).then((x) => (result = x)); });
+  await win.click('[data-testid=pk-approve]');
+  const gate = await win.waitForSelector('[data-testid=password-gate] input', { timeout: 5000 }).catch(() => null);
+  ok(!!gate, 'userVerification "required" asks for the master password');
+  await gate?.type(seed.password);
+  await win.keyboard.press('Enter').catch(() => {});
+  for (let i = 0; i < 100 && !result; i++) await sleep(100);
+  ok(result?.verified === true, 'and then signs in', result);
+}
+
+// ---------- 8. locked vault: window asks to unlock, then lists the passkey
 {
   await send(ext, { t: 'lock' });
   let result: any;
@@ -203,12 +225,13 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
   await win.type('input[type=password]', seed.password);
   await win.keyboard.press('Enter');
   await win.waitForSelector('[data-testid=pk-choice]', { timeout: 15000 });
+  await sleep(800);
   await win.click('[data-testid=pk-approve]');
   for (let i = 0; i < 100 && !result; i++) await sleep(100);
   ok(result?.verified === true, 'unlock in the window, then sign in: verified server-side', result);
 }
 
-// ---------- 8. setting off => untouched, falls through to the browser
+// ---------- 9. setting off => untouched, falls through to the browser
 {
   await send(ext, { t: 'setSettings', patch: { passkeys: false } });
   const res = await site.evaluate(async () => {

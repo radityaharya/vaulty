@@ -8,7 +8,10 @@ export function isVisible(el: HTMLElement): boolean {
   const r = el.getBoundingClientRect();
   if (r.width < 4 || r.height < 4) return false;
   const cs = getComputedStyle(el);
-  return cs.visibility !== 'hidden' && cs.display !== 'none';
+  if (cs.visibility === 'hidden' || cs.display === 'none') return false;
+  let opacity = 1;
+  for (let n: Element | null = el; n; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
+  return opacity >= 0.2;
 }
 
 export function classify(el: Element | null): Kind | null {
@@ -60,10 +63,10 @@ export function newPasswordFields(anchor: HTMLInputElement): HTMLInputElement[] 
 }
 
 /** What the user typed, for the "save this login?" prompt. */
-export function readSubmitted(scope: ParentNode): { username: string; password: string } | null {
+export function readSubmitted(scope: ParentNode): { username: string; password: string; field: HTMLInputElement } | null {
   const pws = [...scope.querySelectorAll<HTMLInputElement>('input[type=password]')].filter((i) => isVisible(i) && i.value);
   if (!pws.length) return null;
   const password = (pws.length >= 3 ? pws[1] : pws[0])!;
   const { username } = companions(password);
-  return { username: username?.value ?? '', password: password.value };
+  return { username: username?.value ?? '', password: password.value, field: password };
 }

@@ -15,23 +15,42 @@ export const cipherQ = (id: string) =>
 
 /** Logins matching the active tab. Refetched each time a surface mounts and on tab changes. */
 export const siteQ = queryOptions({ queryKey: ['site'], queryFn: () => send<SiteMatches>({ t: 'siteMatches' }), staleTime: 0 });
+/** The last health result, if any. Running the check takes seconds on a big vault, so only the Health screen does. */
+export const cachedHealthQ = queryOptions({ queryKey: ['health', 'cached'], queryFn: () => send<HealthData | null>({ t: 'health', exposed: false, cached: true }) });
 export const healthQ = (exposed: boolean) =>
-  queryOptions({ queryKey: ['health', exposed], queryFn: () => send<HealthData>({ t: 'health', exposed }) });
+  queryOptions({ queryKey: ['health', exposed], queryFn: () => send<HealthData>({ t: 'health', exposed, cached: false }) });
 
 /** Every open surface (popup, side panel, options) follows the background through storage events. */
 export function startLiveSync() {
   const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-    if (area === 'session' && ('status' in changes || 'vaultVersion' in changes)) {
+    if (area === 'session' && changes.status && changes.status.newValue !== 'unlocked') {
+      // Decrypted items must not stay in this page's memory after a lock.
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'status' && q.queryKey[0] !== 'settings' });
+      queryClient.getMutationCache().clear();
+      void queryClient.invalidateQueries({ queryKey: ['status'] });
+    } else if (area === 'session' && ('syncError' in changes || 'syncedAt' in changes) && !('vaultVersion' in changes)) {
+      void queryClient.invalidateQueries({ queryKey: ['status'] });
+    } else if (area === 'session' && ('status' in changes || 'vaultVersion' in changes)) {
       void queryClient.invalidateQueries();
     } else if (area === 'local' && 'settings' in changes) {
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
     }
   };
   const onTab = () => void queryClient.invalidateQueries({ queryKey: ['site'] });
+  let touched = 0;
+  const onActivity = () => {
+    if (Date.now() - touched < 15_000) return;
+    touched = Date.now();
+    void send({ t: 'touch' }).catch(() => {});
+  };
+  onActivity();
+  const ACTIVITY = ['pointerdown', 'keydown', 'wheel'] as const;
+  for (const e of ACTIVITY) window.addEventListener(e, onActivity, { capture: true, passive: true });
   chrome.storage.onChanged.addListener(onChange);
   chrome.tabs.onActivated.addListener(onTab);
   chrome.tabs.onUpdated.addListener(onTab);
   return () => {
+    for (const e of ACTIVITY) window.removeEventListener(e, onActivity, { capture: true });
     chrome.storage.onChanged.removeListener(onChange);
     chrome.tabs.onActivated.removeListener(onTab);
     chrome.tabs.onUpdated.removeListener(onTab);

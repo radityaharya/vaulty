@@ -113,6 +113,8 @@ export interface CipherView {
   fields: FieldView[];
   passwordHistory: { password: string; lastUsedDate: string }[];
   attachments: AttachmentView[];
+  /** The item asks for the master password and has not been opened yet, so its secrets were left out. */
+  needsPassword?: boolean;
   /** True if decryption failed for this item. */
   decryptError?: boolean;
 }

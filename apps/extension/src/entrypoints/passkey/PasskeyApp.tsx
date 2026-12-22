@@ -8,6 +8,7 @@ import { TooltipProvider } from '@vaulty/ui/primitives/tooltip';
 import { send, type PkChoice, type PkView } from '@/lib/messages';
 import { queryClient, settingsQ, startLiveSync } from '@/app/lib/queries';
 import { useTheme } from '@/app/lib/theme';
+import { PasswordGate } from '@/app/components/PasswordGate';
 import { Unlock } from '@/app/screens/Unlock';
 import { Login } from '@/app/screens/Login';
 
@@ -20,19 +21,25 @@ function decide(action: 'approve' | 'cancel' | 'fallback', choice?: PkChoice | n
 function Choices({ view }: { view: PkView }) {
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [gate, setGate] = useState(false);
+  // The window takes focus from the page, so a key already on its way must not approve anything.
+  const [ready, setReady] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setReady(true), 600); return () => clearTimeout(t); }, []);
   const create = view.kind === 'create';
   // For create, the last entry is "new login"; for get, entries are the passkeys on file.
   const entries: (PkChoice | null)[] = create ? [...view.choices, null] : view.choices;
   const pick = entries[Math.min(selected, entries.length - 1)] ?? null;
 
-  const go = async () => {
-    if (busy) return;
+  const go = async (opened = false) => {
+    if (busy || !ready) return;
+    if ((view.mustVerify || pick?.reprompt) && !opened) { setGate(true); return; }
     setBusy(true);
     await decide('approve', pick).catch(() => setBusy(false));
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (gate) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); setSelected((i) => Math.min(i + 1, entries.length - 1)); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setSelected((i) => Math.max(i - 1, 0)); }
       else if (e.key === 'Enter') { e.preventDefault(); void go(); }
@@ -82,7 +89,9 @@ function Choices({ view }: { view: PkView }) {
         {!entries.length && <p className="py-6 text-center text-sm text-muted-foreground">No passkeys saved for this site.</p>}
       </div>
 
-      <Button size="lg" className="mt-3 w-full" disabled={busy || !entries.length} onClick={() => void go()} data-testid="pk-approve">
+      {gate && <div className="-mx-4 mt-3"><PasswordGate id={pick?.id ?? 'new'} hint={view.mustVerify ? `${view.rpId} wants proof that it is you.` : undefined}
+        verify={(password) => send({ t: 'pkVerify', req, cipherId: pick?.id ?? null, password })} onOpen={() => void go(true)} /></div>}
+      <Button size="lg" className="mt-3 w-full" disabled={busy || !ready || !entries.length} onClick={() => void go()} data-testid="pk-approve">
         {busy ? <Loader2 className="animate-spin" /> : null}
         {create ? 'Save passkey' : pick ? `Continue as ${pick.label}` : 'Sign in'}
       </Button>

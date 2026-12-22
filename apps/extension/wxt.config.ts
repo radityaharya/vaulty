@@ -21,11 +21,11 @@ export default defineConfig({
       autofill: { suggested_key: { default: 'Ctrl+Shift+L' }, description: 'Fill the focused field with Vaulty' },
       _execute_action: { suggested_key: { default: 'Alt+Shift+L' }, description: 'Open Vaulty' },
     },
-    permissions: ['storage', 'alarms', 'idle', 'contextMenus', 'clipboardWrite', 'sidePanel', 'activeTab', 'scripting', 'offscreen'],
-    host_permissions: ['<all_urls>'],
-    web_accessible_resources: [{ resources: ['fonts/instrument-sans-*.woff2', 'fonts/bricolage-grotesque.woff2', 'fonts/jetbrains-mono-*.woff2'], matches: ['<all_urls>'] }],
+    permissions: ['storage', 'alarms', 'idle', 'contextMenus', 'clipboardWrite', 'sidePanel', 'offscreen'],
+    host_permissions: ['http://*/*', 'https://*/*'],
+    web_accessible_resources: [{ resources: ['fonts/instrument-sans-*.woff2', 'fonts/bricolage-grotesque.woff2', 'fonts/jetbrains-mono-*.woff2'], matches: ['http://*/*', 'https://*/*'] }],
     content_security_policy: {
-      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+      extension_pages: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; form-action 'none'",
     },
   },
 });

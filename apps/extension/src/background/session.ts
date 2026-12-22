@@ -2,7 +2,7 @@ import { ApiClient, ApiError, InvalidGrantError, TwoFactorRequiredError, TwoFact
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { decryptOrgKey, decryptPrivateKey, deriveMasterKey, newGuid, normalizeEmail, serverAuthHash, unlockUserKey, type KdfConfig } from '@vaulty/core/crypto';
 import { fromB64, toB64 } from '@vaulty/core/b64';
-import { decryptCipher, encryptCipher, type KeyRing } from '@vaulty/core/vault/codec';
+import { decryptCipher, encryptCipher, needsUriRepair, repairUris, type KeyRing } from '@vaulty/core/vault/codec';
 import { encryptString, encryptFileData, decryptFileData, newCipherKey, unwrapKey, wrapKey } from '@vaulty/core/crypto';
 import { itemKey } from '@vaulty/core/vault/codec';
 import { generateTotp } from '@vaulty/core/totp';
@@ -27,6 +27,11 @@ interface PendingLogin {
 }
 
 const LOCK_ALARM = 'vaulty-lock';
+const SYNC_ALARM = 'vaulty-sync';
+const SYNC_EVERY_MIN = 30;
+const STALE_MS = 10 * 60_000;
+/** How long one master password check opens an item that asks for it. */
+const GRANT_MS = 5 * 60_000;
 
 class SessionManager {
   private userKey: Uint8Array | null = null;
@@ -36,11 +41,51 @@ class SessionManager {
   private view: VaultView | null = null;
   private pending: PendingLogin | null = null;
   private refreshing: Promise<void> | null = null;
+  /** Goes up on every lock. Work that started before a lock must not hand out or store keys afterwards. */
+  private epoch = 0;
+  private grants = new Map<string, number>();
+  private syncTriedAt = 0;
+  private keepAlive: ReturnType<typeof setInterval> | undefined;
+  private keyQueue: Promise<unknown> = Promise.resolve();
+  private vaultQueue: Promise<unknown> = Promise.resolve();
+
+  /** Lock, unlock and token changes run one at a time, so the last one asked for wins. */
+  private withKeys<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.keyQueue.then(fn, fn);
+    this.keyQueue = p.catch(() => {});
+    return p;
+  }
+
+  /** Changes to the encrypted cache run one at a time, so none is lost. */
+  private withVault<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.vaultQueue.then(fn, fn);
+    this.vaultQueue = p.catch(() => {});
+    return p;
+  }
+
+  private assertEpoch(epoch: number) {
+    if (epoch !== this.epoch) throw new Error('Vault is locked');
+  }
+
+  private wipe() {
+    this.userKey = null;
+    this.accessToken = null;
+    this.ring = null;
+    this.view = null;
+    this.grants.clear();
+  }
+
+  private async lockIfOverdue() {
+    const lockAt = await getSession('lockAt');
+    if (lockAt && Date.now() >= lockAt) await this.lock();
+  }
 
   // ---------- status ----------
   async status(): Promise<Status> {
     const account = await getLocal('account');
     if (!account) return 'loggedOut';
+    await this.lockIfOverdue();
+    await this.keyQueue;
     if (this.userKey || (await getSession('userKey'))) return 'unlocked';
     return 'locked';
   }
@@ -52,10 +97,14 @@ class SessionManager {
 
   /** Restore the in-memory key from storage.session after the service worker restarted. */
   async restore(): Promise<void> {
+    await this.lockIfOverdue();
+    await this.keyQueue;
     if (this.userKey) return;
+    const epoch = this.epoch;
     const [k, at, exp] = await Promise.all([getSession('userKey'), getSession('accessToken'), getSession('accessExpiresAt')]);
     if (k) {
       await loadSdk();
+      if (epoch !== this.epoch) return;
       this.userKey = fromB64(k);
       this.accessToken = at ?? null;
       this.accessExpiresAt = exp ?? 0;
@@ -110,11 +159,22 @@ class SessionManager {
         }
         p.providerData = e.providerData;
         this.pending = p;
+        this.holdPending();
         return { ok: false, twoFactor: { providers: e.providers, data: e.providerData } };
       }
       if (!(e instanceof ApiError) || e instanceof InvalidGrantError) this.pending = null;
       throw e;
     }
+  }
+
+  /** The pending login holds the master password, so it stays in memory only. Keep the worker up while the user fetches a code. */
+  private holdPending() {
+    clearInterval(this.keepAlive);
+    const until = Date.now() + 5 * 60_000;
+    this.keepAlive = setInterval(() => {
+      if (!this.pending || Date.now() > until) { clearInterval(this.keepAlive); this.pending = null; return; }
+      void chrome.runtime.getPlatformInfo();
+    }, 20_000);
   }
 
   async sendEmailCode(): Promise<void> {
@@ -137,7 +197,8 @@ class SessionManager {
 
   cancelLogin() { this.pending = null; }
 
-  private async setUnlocked(userKey: Uint8Array, accessToken: string, expiresIn: number) {
+  private setUnlocked(userKey: Uint8Array, accessToken: string, expiresIn: number) {
+    return this.withKeys(async () => {
     this.userKey = userKey;
     this.accessToken = accessToken;
     this.accessExpiresAt = Date.now() + (expiresIn - 60) * 1000;
@@ -146,6 +207,7 @@ class SessionManager {
     this.view = null;
     await this.publish('unlocked');
     await this.scheduleLock();
+    });
   }
 
   /** Unlock with the master password (no network needed). */
@@ -159,24 +221,27 @@ class SessionManager {
     } catch {
       throw new Error('Incorrect master password');
     }
-    this.userKey = userKey;
-    await setSession({ userKey: toB64(userKey) });
-    this.ring = null;
-    this.view = null;
-    await this.publish('unlocked');
-    await this.scheduleLock();
+    await this.withKeys(async () => {
+      this.userKey = userKey;
+      await setSession({ userKey: toB64(userKey) });
+      this.ring = null;
+      this.view = null;
+      await this.publish('unlocked');
+      await this.scheduleLock();
+    });
     // refresh tokens + data in the background; the vault is usable from cache immediately
     this.sync().catch(() => {});
   }
 
   async lock(): Promise<void> {
-    this.userKey = null;
-    this.accessToken = null;
-    this.ring = null;
-    this.view = null;
-    await removeSession('userKey', 'accessToken', 'accessExpiresAt', 'pending');
-    await chrome.alarms.clear(LOCK_ALARM);
-    if (await getLocal('account')) await this.publish('locked');
+    this.epoch++;
+    this.wipe();
+    await this.withKeys(async () => {
+      this.wipe();
+      await removeSession('userKey', 'accessToken', 'accessExpiresAt', 'pending', 'lockAt', 'health');
+      await chrome.alarms.clear(LOCK_ALARM);
+      if (await getLocal('account')) await this.publish('locked');
+    });
   }
 
   async logout(): Promise<void> {
@@ -191,16 +256,64 @@ class SessionManager {
   async scheduleLock() {
     const { lockTimeoutMin } = await getSettings();
     await chrome.alarms.clear(LOCK_ALARM);
-    if (lockTimeoutMin > 0) await chrome.alarms.create(LOCK_ALARM, { delayInMinutes: lockTimeoutMin });
+    if (lockTimeoutMin > 0) {
+      await setSession({ lockAt: Date.now() + lockTimeoutMin * 60_000 });
+      await chrome.alarms.create(LOCK_ALARM, { delayInMinutes: lockTimeoutMin });
+    } else await removeSession('lockAt');
   }
 
   async onAlarm(name: string) {
     if (name === LOCK_ALARM) await this.lock();
+    if (name === SYNC_ALARM && (await this.status()) === 'unlocked') await this.sync().catch(() => {});
   }
 
   /** Called on user activity so the timeout counts idle time in the vault. */
   async touch() {
-    if (this.userKey || (await getSession('userKey'))) await this.scheduleLock();
+    await this.lockIfOverdue();
+    await this.withKeys(async () => { if (await getSession('userKey')) await this.scheduleLock(); });
+    if (Date.now() - this.syncTriedAt > STALE_MS && Date.now() - ((await getLocal('syncedAt')) ?? 0) > STALE_MS && (await this.status()) === 'unlocked') {
+      void this.sync().catch(() => {});
+    }
+  }
+
+  async startSyncAlarm() {
+    if (!(await chrome.alarms.get(SYNC_ALARM))) await chrome.alarms.create(SYNC_ALARM, { periodInMinutes: SYNC_EVERY_MIN });
+  }
+
+  // ---------- items that ask for the master password ----------
+  isOpen(c: Pick<CipherView, 'id' | 'reprompt'>): boolean {
+    return c.reprompt !== 1 || (this.grants.get(c.id) ?? 0) > Date.now();
+  }
+
+  async verifyPassword(password: string): Promise<void> {
+    await loadSdk();
+    const account = await getLocal('account');
+    if (!account || (await this.status()) !== 'unlocked') throw new Error('Vault is locked');
+    try { unlockUserKey(account.encUserKey, password, account.email, account.kdf); }
+    catch { throw new Error('Incorrect master password'); }
+  }
+
+  openItem(id: string) { this.grants.set(id, Date.now() + GRANT_MS); }
+
+  async grantItem(id: string, password: string): Promise<void> {
+    await this.verifyPassword(password);
+    this.openItem(id);
+  }
+
+  async requireOpen(id: string): Promise<void> {
+    const c = await this.getCipher(id);
+    if (c && !this.isOpen(c)) throw new Error('Enter your master password to use this item');
+  }
+
+  /** What the UI gets: the full item, or only its non-secret parts until the master password is confirmed. */
+  async viewCipher(id: string): Promise<CipherView> {
+    const c = await this.getCipher(id);
+    if (!c) throw new Error('Item not found');
+    if (this.isOpen(c)) return c;
+    return {
+      ...c, notes: '', fields: [], passwordHistory: [], attachments: [], card: undefined, identity: undefined, sshKey: undefined,
+      login: c.login && { ...c.login, password: '', totp: '', fido2Credentials: [] }, needsPassword: true,
+    };
   }
 
   // ---------- tokens ----------
@@ -214,17 +327,22 @@ class SessionManager {
   }
 
   private refresh(api: ApiClient, account: Account): Promise<void> {
+    const epoch = this.epoch;
     this.refreshing ??= (async () => {
       try {
         const t = await api.refresh(account.refreshToken);
+        await this.withKeys(async () => {
+        // The server may have rotated the refresh token, so it is kept even if the vault was locked meanwhile.
+        const current = await getLocal('account');
+        if (current && t.refreshToken && t.refreshToken !== current.refreshToken) await setLocal('account', { ...current, refreshToken: t.refreshToken });
+        this.assertEpoch(epoch);
         this.accessToken = t.accessToken;
         this.accessExpiresAt = Date.now() + (t.expiresIn - 60) * 1000;
         await setSession({ accessToken: this.accessToken, accessExpiresAt: this.accessExpiresAt });
-        if (t.refreshToken && t.refreshToken !== account.refreshToken) {
-          await setLocal('account', { ...account, refreshToken: t.refreshToken });
-        }
+        });
       } catch (e) {
-        if (e instanceof InvalidGrantError) await this.logout();
+        // The cached vault stays usable offline; only syncing needs a new login.
+        if (e instanceof InvalidGrantError) throw new Error('Your session has expired. Log out and log in again to sync.');
         throw e;
       } finally {
         this.refreshing = null;
@@ -266,31 +384,43 @@ class SessionManager {
   }
 
   // ---------- vault ----------
-  async sync(): Promise<void> {
+  sync(): Promise<void> {
+    return this.withVault(async () => {
     await this.restore();
-    const wire = await this.request<WireSync>('GET', '/sync?excludeDomains=true');
+    const epoch = this.epoch;
+    this.syncTriedAt = Date.now();
+    let wire: WireSync;
+    try { wire = await this.request<WireSync>('GET', '/sync?excludeDomains=true'); }
+    catch (e) { await setSession({ syncError: e instanceof Error ? e.message : 'Sync failed' }); throw e; }
+    const same = JSON.stringify(await getLocal('sync')) === JSON.stringify(wire);
+    this.assertEpoch(epoch);
     await setLocal('sync', wire);
     await setLocal('syncedAt', Date.now());
+    await setSession({ syncError: null, syncedAt: Date.now() });
+    if (same && this.view) { this.view.syncedAt = Date.now(); return; }
     this.ring = null;
     this.view = null;
     await setSession({ syncedAt: Date.now(), vaultVersion: ((await getSession('vaultVersion')) ?? 0) + 1 });
+    });
   }
 
   private async keyRing(wire: WireSync): Promise<KeyRing> {
     if (this.ring) return this.ring;
     await this.restore();
     if (!this.userKey) throw new Error('Vault is locked');
+    const epoch = this.epoch, userKey = this.userKey;
     const orgKeys = new Map<string, Uint8Array>();
     const account = await getLocal('account');
     const encPriv = wire.profile?.privateKey ?? account?.encPrivateKey ?? null;
     if (encPriv && wire.profile?.organizations?.length) {
-      const priv = decryptPrivateKey(encPriv, this.userKey);
+      const priv = decryptPrivateKey(encPriv, userKey);
       for (const o of wire.profile.organizations) {
         if (!o.key) continue;
         try { orgKeys.set(o.id, decryptOrgKey(o.key, priv)); } catch { /* skip org we can't open */ }
       }
     }
-    this.ring = { userKey: this.userKey, orgKeys };
+    this.assertEpoch(epoch);
+    this.ring = { userKey, orgKeys };
     return this.ring;
   }
 
@@ -303,11 +433,14 @@ class SessionManager {
   async getVault(): Promise<VaultView> {
     await this.restore();
     if (this.view) return this.view;
+    const epoch = this.epoch;
     const wire = await getLocal('sync');
     if (!wire) throw new Error('No synced vault');
     const ring = await this.keyRing(wire);
     const key = ring.userKey;
     const safe = (enc: string | null, k: Uint8Array) => { try { return enc ? decryptString(enc, k) : ''; } catch { return '[decryption failed]'; } };
+    const syncedAt = (await getLocal('syncedAt')) ?? 0;
+    this.assertEpoch(epoch);
     this.view = {
       ciphers: wire.ciphers.map((c) => decryptCipher(c, ring)),
       folders: wire.folders.map((f) => ({ id: f.id, name: safe(f.name, key), revisionDate: f.revisionDate })),
@@ -316,7 +449,7 @@ class SessionManager {
         name: safe(c.name, ring.orgKeys.get(c.organizationId) ?? key),
       })),
       orgs: wire.profile.organizations.map((o) => ({ id: o.id, name: o.name })),
-      syncedAt: (await getLocal('syncedAt')) ?? 0,
+      syncedAt,
     };
     return this.view;
   }
@@ -348,13 +481,15 @@ class SessionManager {
 
   // ---------- writes ----------
   /** Apply a change to the encrypted cache and tell every open surface to reload. */
-  private async commit(mutate: (w: WireSync) => void) {
+  private commit(mutate: (w: WireSync) => void) {
+    return this.withVault(async () => {
     const wire = await getLocal('sync');
     if (!wire) throw new Error('No synced vault');
     mutate(wire);
     await setLocal('sync', wire);
     this.view = null;
     await setSession({ vaultVersion: ((await getSession('vaultVersion')) ?? 0) + 1 });
+    });
   }
 
   private async userId(wire: WireSync): Promise<string> {
@@ -408,7 +543,7 @@ class SessionManager {
       ...(input.identity && { identity: input.identity }),
       ...(prev?.sshKey && { sshKey: prev.sshKey }),
     };
-    const body = encryptCipher(view, ring, existingWire, await this.userId(wire));
+    const body = await encryptCipher(view, ring, existingWire, await this.userId(wire));
     let saved: WireCipher;
     if (existingWire) {
       saved = await this.request<WireCipher>('PUT', `/ciphers/${existingWire.id}`, { ...body, lastKnownRevisionDate: existingWire.revisionDate });
@@ -544,6 +679,32 @@ class SessionManager {
     });
   }
 
+  async uriRepairCount(): Promise<number> {
+    return ((await getLocal('sync'))?.ciphers ?? []).filter((c) => needsUriRepair(c) && c.edit !== false && !c.deletedDate).length;
+  }
+
+  /** Earlier Vaulty versions saved websites without the checksum other Bitwarden clients require. */
+  async repairUris(): Promise<{ repaired: number; failed: number }> {
+    await this.sync();
+    await loadSdk();
+    const wire = await getLocal('sync');
+    if (!wire) throw new Error('No synced vault');
+    const ring = await this.keyRing(wire);
+    const encryptedFor = await this.userId(wire);
+    let repaired = 0, failed = 0;
+    for (const c of wire.ciphers.filter((x) => needsUriRepair(x) && x.edit !== false && !x.deletedDate)) {
+      try {
+        const saved = await this.request<WireCipher>('PUT', `/ciphers/${c.id}`, { ...(await repairUris(c, ring)), encryptedFor, lastKnownRevisionDate: c.revisionDate });
+        await this.commit((w) => {
+          const i = w.ciphers.findIndex((x) => x.id === saved.id);
+          if (i >= 0) w.ciphers[i] = saved;
+        });
+        repaired++;
+      } catch { failed++; }
+    }
+    return { repaired, failed };
+  }
+
   async saveFolder(id: string | null, name: string): Promise<string> {
     await this.restore();
     await loadSdk();
@@ -590,7 +751,7 @@ class SessionManager {
         id: c.id, type: c.type, name: c.name, notes: c.notes, folderId: c.folderId, organizationId: c.organizationId,
         collectionIds: c.collectionIds, favorite: c.favorite, reprompt: c.reprompt,
         login: { username: c.login.username, password: p.password, totp: c.login.totp, uris: c.login.uris.map((u) => ({ uri: u.uri, match: u.match })) },
-        fields: c.fields.map((f) => ({ name: f.name, value: f.value, type: f.type })),
+        fields: c.fields,
       });
     }
     const u = new URL(p.url);
@@ -611,7 +772,7 @@ class SessionManager {
         id: c.id, type: c.type, name: c.name, notes: c.notes, folderId: c.folderId, organizationId: c.organizationId,
         collectionIds: c.collectionIds, favorite: c.favorite, reprompt: c.reprompt,
         login: { username: c.login.username, password: c.login.password, totp: c.login.totp, uris: c.login.uris.map((u) => ({ uri: u.uri, match: u.match })) },
-        fields: c.fields.map((f) => ({ name: f.name, value: f.value, type: f.type })),
+        fields: c.fields,
       }, { fido2: keep(c.login.fido2Credentials) });
     }
     const u = new URL(p.url);
@@ -623,15 +784,23 @@ class SessionManager {
   }
 
   /** Per-login strength, reuse and (opt-in) breach data. Passwords stay in this worker; only scores leave it. */
+  async cachedHealth(): Promise<HealthData | null> {
+    return (await this.status()) === 'unlocked' ? (await getSession('health'))?.data ?? null : null;
+  }
+
   async health(checkExposed: boolean): Promise<HealthData> {
     await loadSdk();
+    const epoch = this.epoch;
+    const version = (await getSession('vaultVersion')) ?? 0;
+    const cached = await getSession('health');
+    if (cached && cached.version === version && cached.data.checkedExposed === checkExposed && (await this.status()) === 'unlocked') return cached.data;
     const logins = (await this.getVault()).ciphers.filter((c) => c.type === 1 && !c.deletedDate && c.login?.password);
     const risks = await assessRisk(logins.map((c) => ({ id: c.id, password: c.login!.password, username: c.login!.username })), checkExposed);
     const byId = new Map(risks.map((r) => [r.id, r]));
     const owners = new Map<string, string[]>();
     for (const c of logins) owners.set(c.login!.password, [...(owners.get(c.login!.password) ?? []), c.id]);
     const nameOf = new Map(logins.map((c) => [c.id, c.name]));
-    return {
+    const data: HealthData = {
       checkedExposed: checkExposed,
       checkedAt: Date.now(),
       items: logins.map((c) => {
@@ -644,6 +813,9 @@ class SessionManager {
         };
       }),
     };
+    this.assertEpoch(epoch);
+    await setSession({ health: { version, data } });
+    return data;
   }
 
   /** zxcvbn score 0-4 for a stored login or for a candidate password. */

@@ -19,8 +19,10 @@ const concat = (...p: Uint8Array[]) => {
   return out;
 };
 
-/** UP | UV | BE | BS: a user-verified, backup-eligible, synced credential. */
-const FLAGS_BASE = 0x01 | 0x04 | 0x08 | 0x10;
+/** UP | BE | BS: a user was present; the credential is backup-eligible and synced. */
+const FLAGS_BASE = 0x01 | 0x08 | 0x10;
+/** Set only when the master password was checked for this request. */
+const FLAG_UV = 0x04;
 const FLAG_AT = 0x40;
 const ES256 = -7;
 
@@ -57,6 +59,7 @@ export interface CreateParams {
   rpId: string; rpName: string; origin: string; challenge: string;
   user: { id: string; name: string; displayName: string };
   discoverable: boolean;
+  userVerified: boolean;
 }
 export interface CreateResult {
   credentialId: string; clientDataJSON: string; attestationObject: string; authData: string;
@@ -75,7 +78,7 @@ export async function createPasskey(p: CreateParams): Promise<{ credential: Fido
   const cose = cbor.map([[1, 2], [3, ES256], [-1, 1], [-2, x], [-3, y]]);
   const authData = concat(
     await sha256(te.encode(p.rpId)),
-    Uint8Array.of(FLAGS_BASE | FLAG_AT),
+    Uint8Array.of(FLAGS_BASE | FLAG_AT | (p.userVerified ? FLAG_UV : 0)),
     new Uint8Array(4), // signature counter: 0 for synced credentials
     new Uint8Array(16), // AAGUID: none, we do not attest
     Uint8Array.of(credId.length >> 8, credId.length & 0xff), credId, cose,
@@ -100,14 +103,14 @@ export async function createPasskey(p: CreateParams): Promise<{ credential: Fido
   };
 }
 
-export interface AssertParams { credential: Fido2View; rpId: string; origin: string; challenge: string }
+export interface AssertParams { credential: Fido2View; rpId: string; origin: string; challenge: string; userVerified: boolean }
 export interface AssertResult { credentialId: string; clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string }
 
 export async function assertPasskey(p: AssertParams): Promise<AssertResult> {
   if (p.credential.keyAlgorithm !== 'ECDSA' || p.credential.keyCurve !== 'P-256') throw new Error('Unsupported passkey algorithm');
   const key = await crypto.subtle.importKey('pkcs8', fromB64(p.credential.keyValue) as BufferSource, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const cd = clientData('webauthn.get', p.challenge, p.origin);
-  const authData = concat(await sha256(te.encode(p.rpId)), Uint8Array.of(FLAGS_BASE), new Uint8Array(4));
+  const authData = concat(await sha256(te.encode(p.rpId)), Uint8Array.of(FLAGS_BASE | (p.userVerified ? FLAG_UV : 0)), new Uint8Array(4));
   const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, concat(authData, await sha256(cd)) as BufferSource));
   return {
     credentialId: credentialIdToWire(p.credential.credentialId),

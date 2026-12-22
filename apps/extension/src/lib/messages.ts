@@ -18,13 +18,16 @@ export type Req =
   | { t: 'lock' }
   | { t: 'logout' }
   | { t: 'sync' }
+  | { t: 'uriRepairCount' }
+  | { t: 'repairUris' }
   | { t: 'list' }
   | { t: 'cipher'; id: string }
+  | { t: 'grantItem'; id: string; password: string }
   | { t: 'touch' }
   | { t: 'getSettings' }
   | { t: 'setSettings'; patch: Partial<Settings> }
   | { t: 'summary' }
-  | { t: 'health'; exposed: boolean }
+  | { t: 'health'; exposed: boolean; cached: boolean }
   | { t: 'strength'; id?: string; password?: string }
   | { t: 'fillTab'; id: string }
   | { t: 'siteMatches' }
@@ -40,6 +43,7 @@ export type Req =
   | { t: 'getAttachment'; id: string; attachmentId: string }
   | { t: 'deleteAttachment'; id: string; attachmentId: string }
   | { t: 'pkRequest'; req: string }
+  | { t: 'pkVerify'; req: string; cipherId: string | null; password: string }
   | { t: 'pkDecide'; req: string; action: 'approve' | 'cancel' | 'fallback'; cipherId: string | null; credentialId: string | null }
   | { t: 'generate'; kind: 'password'; opts: PasswordOptions }
   | { t: 'generate'; kind: 'passphrase'; opts: PassphraseOptions };
@@ -58,13 +62,13 @@ export interface CipherInput {
   login?: { username: string; password: string; totp: string; uris: { uri: string; match: number | null }[] };
   card?: Record<(typeof CARD_KEYS)[number], string>;
   identity?: Record<IdentityKey, string>;
-  fields: { name: string; value: string; type: number }[];
+  fields: { name: string; value: string; type: number; linkedId?: number | null }[];
 }
 
-export interface PkChoice { id: string; credentialId: string | null; label: string; sub: string; isNew: boolean }
+export interface PkChoice { id: string; credentialId: string | null; label: string; sub: string; isNew: boolean; reprompt?: boolean }
 export interface PkView {
   kind: 'create' | 'get'; status: Status; origin: string; rpId: string; rpName: string;
-  userName: string; choices: PkChoice[];
+  userName: string; mustVerify: boolean; choices: PkChoice[];
 }
 
 export interface TotpInfo { code: string; period: number; expiresAt: number; steam: boolean }
@@ -103,7 +107,8 @@ export interface HealthData { items: HealthItem[]; checkedExposed: boolean; chec
 export interface SiteMatches { host: string; ids: string[] }
 
 interface AccountInfo { email: string; serverUrl: string }
-export interface StatusInfo { status: Status; account: AccountInfo | null }
+export interface SyncInfo { at: number; error: string | null }
+export interface StatusInfo { status: Status; account: AccountInfo | null; sync: SyncInfo }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -126,9 +131,10 @@ function parseCipherInput(raw: unknown): CipherInput | null {
   const fields: CipherInput['fields'] = [];
   for (const f of raw.fields) {
     if (!isObj(f)) return null;
-    const n = str(f.name, 1000), v = str(f.value, 5000), t = num(f.type, 0, 2);
-    if (n === null || v === null || t === null) return null;
-    fields.push({ name: n, value: v, type: t });
+    const n = str(f.name, 1000), v = str(f.value, 5000), t = num(f.type, 0, 3);
+    const linkedId = f.linkedId == null ? null : num(f.linkedId, 0, 10_000);
+    if (n === null || v === null || t === null || (f.linkedId != null && linkedId === null)) return null;
+    fields.push({ name: n, value: v, type: t, linkedId });
   }
   const out: CipherInput = {
     id, type, name, notes, folderId, organizationId, collectionIds: raw.collectionIds as string[],
@@ -187,9 +193,9 @@ export function parseReq(raw: unknown): Req | null {
   const m = raw as Record<string, unknown>;
   switch (m.t) {
     case 'status': case 'sendEmailCode': case 'cancelLogin': case 'tfWebauthnRequest': case 'lock': case 'logout':
-    case 'sync': case 'list': case 'touch': case 'getSettings': case 'summary': case 'siteMatches':
+    case 'sync': case 'uriRepairCount': case 'repairUris': case 'list': case 'touch': case 'getSettings': case 'summary': case 'siteMatches':
       return { t: m.t } as Req;
-    case 'health': return typeof m.exposed === 'boolean' ? { t: 'health', exposed: m.exposed } : null;
+    case 'health': return typeof m.exposed === 'boolean' ? { t: 'health', exposed: m.exposed, cached: m.cached === true } : null;
     case 'strength': {
       if (m.id !== undefined && !isStr(m.id)) return null;
       const password = m.password === undefined ? undefined : str(m.password, 1000);
@@ -235,6 +241,8 @@ export function parseReq(raw: unknown): Req | null {
       return parseGenerate(m);
     case 'pkRequest':
       return isStr(m.req) && m.req.length <= 64 ? { t: 'pkRequest', req: m.req } : null;
+    case 'pkVerify':
+      return isStr(m.req) && m.req.length <= 64 && (m.cipherId === null || isStr(m.cipherId)) && isStr(m.password) ? { t: 'pkVerify', req: m.req, cipherId: m.cipherId, password: m.password } : null;
     case 'pkDecide': {
       const ok = isStr(m.req) && m.req.length <= 64 && (m.action === 'approve' || m.action === 'cancel' || m.action === 'fallback');
       const a = m.cipherId === null || isStr(m.cipherId), b = m.credentialId === null || isStr(m.credentialId);
@@ -245,6 +253,8 @@ export function parseReq(raw: unknown): Req | null {
         ? { t: 'addAttachment', id: m.id, fileName: m.fileName, data: m.data } : null;
     case 'getAttachment': case 'deleteAttachment':
       return isStr(m.id) && isStr(m.attachmentId) ? ({ t: m.t, id: m.id, attachmentId: m.attachmentId } as Req) : null;
+    case 'grantItem':
+      return isStr(m.id) && isStr(m.password) ? { t: 'grantItem', id: m.id, password: m.password } : null;
     case 'cipher':
       return isStr(m.id) ? { t: 'cipher', id: m.id } : null;
     case 'unlock':

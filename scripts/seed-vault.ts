@@ -69,7 +69,7 @@ const items: { view: CipherView; legacy?: boolean }[] = [
 
 for (const { view, legacy } of items) {
   // legacy items are encrypted straight with the user key, exactly like older clients
-  const wire: any = encryptCipher(view, ring, legacy ? { key: null } : undefined, existing.profile.id);
+  const wire: any = await encryptCipher(view, ring, legacy ? { key: null } : undefined, existing.profile.id);
   wire.id = null;
   try { await api.authed(tok.accessToken, 'POST', '/ciphers', wire); } catch (e: any) { console.log('cipher failed', view.name, e.status, JSON.stringify(e.body)); process.exit(1); }
 }

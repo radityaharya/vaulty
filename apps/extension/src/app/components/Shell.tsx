@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { send } from '@/lib/messages';
-import { healthQ } from '../lib/queries';
+import { cachedHealthQ } from '../lib/queries';
 import { useWide } from '../lib/use-wide';
 import { healthIssues } from '../lib/health';
 import { BottomNav, Rail, type Section } from './vaulty/layout';
@@ -13,7 +13,7 @@ const PATH = { vault: '/', generate: '/generate', health: '/health', settings: '
 export function Shell({ section, hideNav, children }: { section: Section; hideNav?: boolean; children: ReactNode }) {
   const wide = useWide();
   const nav = useNavigate();
-  const health = useQuery(healthQ(false));
+  const health = useQuery(cachedHealthQ);
   const issues = healthIssues(health.data?.items ?? []);
   const go = (s: Section) => void nav({ to: PATH[s] });
   return (

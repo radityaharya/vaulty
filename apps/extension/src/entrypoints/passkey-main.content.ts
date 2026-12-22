@@ -72,7 +72,8 @@ export default defineContentScript({
     const isWebauthn = (o?: CredentialCreationOptions | CredentialRequestOptions) => !!o && 'publicKey' in o && !!o.publicKey;
 
     async function create(options?: CredentialCreationOptions): Promise<Credential | null> {
-      if (!isWebauthn(options)) return native.create(options);
+      // Conditional creation is meant to be silent, which a prompt window is not.
+      if (!isWebauthn(options) || (options as { mediation?: string }).mediation === 'conditional') return native.create(options);
       const k = options!.publicKey!;
       try {
         const res = await request('create', {

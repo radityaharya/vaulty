@@ -15,6 +15,10 @@ type Decision = { action: 'approve' | 'cancel' | 'fallback'; cipherId: string | 
 interface Active {
   req: string; pageKey: string; kind: 'create' | 'get'; origin: string; url: string; rpId: string;
   rpName: string; userName: string; windowId: number | null;
+  /** The site insists on user verification, so the master password is asked for. */
+  mustVerify: boolean; verified: boolean;
+  /** Opened on a locked vault: unlocking it means typing the master password, which counts as verification. */
+  wasLocked: boolean;
   settle: (d: Decision) => void; timer: ReturnType<typeof setTimeout>;
 }
 const active = new Map<string, Active>();
@@ -46,14 +50,22 @@ const loginsWithPasskeys = async (rpId: string): Promise<{ c: CipherView; f: Fid
   return ciphers.flatMap((c) => c.deletedDate || c.decryptError || !c.login ? [] : c.login.fido2Credentials.filter((f) => f.rpId === rpId).map((f) => ({ c, f })));
 };
 
-function open(a: Omit<Active, 'settle' | 'timer' | 'windowId'>): Promise<Decision> {
-  return new Promise<Decision>((resolve) => {
-    const rec: Active = { ...a, windowId: null, settle: () => {}, timer: setTimeout(() => rec.settle({ action: 'cancel', cipherId: null, credentialId: null }), TIMEOUT_MS) };
+/** Tabs whose last request was turned down, so a page cannot reopen the window in a loop. */
+const refused = new Map<number, number>();
+
+async function open(a: Omit<Active, 'settle' | 'timer' | 'windowId' | 'verified' | 'wasLocked'>): Promise<Decision & { verified: boolean }> {
+  const tabId = Number(a.pageKey.split(':')[0]);
+  if ([...active.values()].some((x) => x.pageKey.startsWith(`${tabId}:`))) throw notAllowed('Another passkey request is already open.');
+  if (Date.now() - (refused.get(tabId) ?? 0) < 3000) throw notAllowed();
+  const wasLocked = (await session.status()) === 'locked';
+  return new Promise((resolve) => {
+    const rec: Active = { ...a, windowId: null, verified: false, wasLocked, settle: () => {}, timer: setTimeout(() => rec.settle({ action: 'cancel', cipherId: null, credentialId: null }), TIMEOUT_MS) };
     rec.settle = (d) => {
       clearTimeout(rec.timer);
       active.delete(rec.req);
+      if (d.action === 'cancel') refused.set(tabId, Date.now());
       if (rec.windowId !== null) void chrome.windows.remove(rec.windowId).catch(() => {});
-      resolve(d);
+      resolve({ ...d, verified: rec.verified });
     };
     active.set(rec.req, rec);
     void chrome.windows
@@ -79,14 +91,16 @@ export async function pkCreate(o: PkCreateOpts, sender: chrome.runtime.MessageSe
 
   const key = pageKey(sender, o.id);
   const req = crypto.randomUUID();
-  const d = await open({ req, pageKey: key, kind: 'create', origin: u.origin, url: sender.url!, rpId, rpName: o.rpName, userName: o.user.name });
+  const d = await open({ req, pageKey: key, kind: 'create', origin: u.origin, url: sender.url!, rpId, rpName: o.rpName, userName: o.user.name, mustVerify: o.userVerification === 'required' });
   if (d.action === 'fallback') throw new Error(FALLBACK);
   if (d.action !== 'approve') throw notAllowed();
 
   const { credential, result } = await createPasskey({
     rpId, rpName: o.rpName || rpId, origin: u.origin, challenge: o.challenge, user: o.user,
     discoverable: o.requireResidentKey || o.residentKey === 'required' || o.residentKey === 'preferred' || o.residentKey === null,
+    userVerified: d.verified,
   });
+  if (d.cipherId) await session.requireOpen(d.cipherId);
   await session.savePasskey({ cipherId: d.cipherId, url: sender.url!, rpName: o.rpName, credential });
   return { ...result, discoverable: credential.discoverable === 'true' };
 }
@@ -104,13 +118,14 @@ export async function pkGet(o: PkGetOpts, sender: chrome.runtime.MessageSender):
   }
 
   const req = crypto.randomUUID();
-  const d = await open({ req, pageKey: pageKey(sender, o.id), kind: 'get', origin: u.origin, url: sender.url!, rpId, rpName: rpId, userName: '' });
+  const d = await open({ req, pageKey: pageKey(sender, o.id), kind: 'get', origin: u.origin, url: sender.url!, rpId, rpName: rpId, userName: '', mustVerify: o.userVerification === 'required' });
   if (d.action === 'fallback') throw new Error(FALLBACK);
   if (d.action !== 'approve' || !d.cipherId || !d.credentialId) throw notAllowed();
 
   const hit = (await loginsWithPasskeys(rpId)).find(({ c, f }) => c.id === d.cipherId && f.credentialId === d.credentialId);
+  if (hit && !session.isOpen(hit.c)) throw notAllowed();
   if (!hit || (o.allow.length && !o.allow.includes(credentialIdToWire(hit.f.credentialId)))) throw notAllowed();
-  return assertPasskey({ credential: hit.f, rpId, origin: u.origin, challenge: o.challenge });
+  return assertPasskey({ credential: hit.f, rpId, origin: u.origin, challenge: o.challenge, userVerified: d.verified });
 }
 
 export function pkAbort(id: string, sender: chrome.runtime.MessageSender) {
@@ -123,26 +138,38 @@ export async function pkView(reqId: string): Promise<PkView> {
   const a = active.get(reqId);
   if (!a) throw new Error('This request has expired');
   const status = await session.status();
-  const base = { kind: a.kind, status, origin: a.origin, rpId: a.rpId, rpName: a.rpName, userName: a.userName };
+  if (a.wasLocked && status === 'unlocked') a.verified = true;
+  const base = { kind: a.kind, status, origin: a.origin, rpId: a.rpId, rpName: a.rpName, userName: a.userName, mustVerify: a.mustVerify && !a.verified };
   if (status !== 'unlocked') return { ...base, choices: [] };
   const choices: PkChoice[] = [];
   if (a.kind === 'get') {
     for (const { c, f } of await loginsWithPasskeys(a.rpId)) {
-      choices.push({ id: c.id, credentialId: f.credentialId, label: c.name, sub: f.userDisplayName || f.userName || c.login!.username, isNew: false });
+      choices.push({ id: c.id, credentialId: f.credentialId, label: c.name, sub: f.userDisplayName || f.userName || c.login!.username, isNew: false, reprompt: !session.isOpen(c) });
     }
   } else {
     const { ciphers } = await session.getVault();
     for (const c of ciphers) {
       if (c.type !== 1 || c.deletedDate || c.decryptError || !c.login || !anyMatches(c.login.uris, a.url)) continue;
-      choices.push({ id: c.id, credentialId: null, label: c.name, sub: c.login.username || 'No username', isNew: false });
+      choices.push({ id: c.id, credentialId: null, label: c.name, sub: c.login.username || 'No username', isNew: false, reprompt: !session.isOpen(c) });
     }
   }
   return { ...base, choices };
 }
 
-export function pkDecide(reqId: string, d: Decision) {
+/** Checks the master password for one request, and opens the chosen item if it asks for it too. */
+export async function pkVerify(reqId: string, cipherId: string | null, password: string) {
   const a = active.get(reqId);
   if (!a) throw new Error('This request has expired');
+  await session.verifyPassword(password);
+  a.verified = true;
+  if (cipherId) session.openItem(cipherId);
+}
+
+export async function pkDecide(reqId: string, d: Decision) {
+  const a = active.get(reqId);
+  if (!a) throw new Error('This request has expired');
+  if (d.action === 'approve' && a.mustVerify && !a.verified) throw new Error('Enter your master password first');
+  if (d.action === 'approve' && d.cipherId) await session.requireOpen(d.cipherId);
   a.settle(d);
 }
 
@@ -151,6 +178,7 @@ export function registerPasskeyListeners() {
     for (const a of active.values()) if (a.windowId === windowId) { a.windowId = null; a.settle({ action: 'cancel', cipherId: null, credentialId: null }); }
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
+    refused.delete(tabId);
     for (const a of active.values()) if (a.pageKey.startsWith(`${tabId}:`)) a.settle({ action: 'cancel', cipherId: null, credentialId: null });
   });
 }

@@ -18,6 +18,11 @@ export function toSdkKdf(k: KdfConfig): Kdf {
     : { pBKDF2: { iterations: k.iterations } };
 }
 
+/** Encrypted next to each URI. Bitwarden clients drop URIs of items with their own key when it is missing or wrong. */
+export async function uriChecksum(uri: string): Promise<string> {
+  return toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(uri) as BufferSource)));
+}
+
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 export function deriveMasterKey(password: string, email: string, kdf: KdfConfig): Uint8Array {

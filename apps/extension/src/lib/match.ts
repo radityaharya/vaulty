@@ -10,6 +10,9 @@ function parse(u: string): URL | null {
 /** Registrable domain, or the bare hostname for IPs / single-label hosts like "localhost". */
 const baseOf = (host: string) => getDomain(host, { allowPrivateDomains: true }) ?? host;
 
+/** Hosts that serve user-written pages under a domain people have logins for. Bitwarden excludes the same ones. */
+const UNTRUSTED_HOSTS = new Set(['script.google.com']);
+
 /** Only http(s) pages get autofill. */
 export const isFillable = (url: string) => /^https?:$/.test(parse(url)?.protocol ?? '');
 
@@ -32,6 +35,7 @@ export function uriMatches(rule: UriRule, pageUrl: string, defaultMatch: number 
   // Domain: same registrable domain; for a scheme-less/ip/localhost stored value fall back to hostname equality
   const a = getHostname(stored.hostname) ?? stored.hostname;
   const b = getHostname(page.hostname) ?? page.hostname;
+  if (UNTRUSTED_HOSTS.has(b) && a !== b) return false;
   return baseOf(a) === baseOf(b);
 }
 

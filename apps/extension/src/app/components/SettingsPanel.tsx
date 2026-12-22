@@ -99,6 +99,17 @@ export function SettingsPanel({ onTrash, extra }: { onTrash?: () => void; extra?
   const list = useQuery({ ...listQ, enabled: unlocked });
   const commands = useQuery({ queryKey: ['commands'], queryFn: () => chrome.commands.getAll() });
   const [busy, setBusy] = useState(false);
+  const repair = useQuery({ queryKey: ['uriRepair'], queryFn: () => send<number>({ t: 'uriRepairCount' }), enabled: unlocked });
+  const [fixing, setFixing] = useState(false);
+  async function fix() {
+    if (fixing) return;
+    setFixing(true);
+    try {
+      const r = await send<{ repaired: number; failed: number }>({ t: 'repairUris' });
+      toast(r.failed ? `Repaired ${r.repaired}, ${r.failed} failed` : `Repaired ${r.repaired} item${r.repaired === 1 ? '' : 's'}`);
+    } catch (e) { toast(e instanceof Error ? e.message : 'Repair failed'); }
+    finally { setFixing(false); await qc.invalidateQueries(); }
+  }
   if (!s || !status.data) return <div className="grid place-items-center p-10"><Loader2 className="animate-spin text-muted-foreground" /></div>;
   const acct = status.data.account;
   const loggedOut = status.data.status === 'loggedOut';
@@ -125,7 +136,7 @@ export function SettingsPanel({ onTrash, extra }: { onTrash?: () => void; extra?
 
       <Group title="Security">
         <Row title="Lock after" hint="Without activity"><Select label="Lock timeout" value={s.lockTimeoutMin} options={TIMEOUTS} onChange={(v) => void patch({ lockTimeoutMin: v })} /></Row>
-        <Row title="Lock when idle" hint="Or when the screen locks"><Switch aria-label="Lock when the computer is idle" checked={s.lockOnIdle} onCheckedChange={(v) => void patch({ lockOnIdle: v })} /></Row>
+        <Row title="Lock when you step away" hint="5 minutes idle, or when the screen locks"><Switch aria-label="Lock when the computer is idle" checked={s.lockOnIdle} onCheckedChange={(v) => void patch({ lockOnIdle: v })} /></Row>
         <Row title="Clear clipboard" hint="After copying a secret"><Select label="Clipboard clear" value={s.clipboardClearSec} options={CLIPBOARD} onChange={(v) => void patch({ clipboardClearSec: v })} /></Row>
         <Row title="Breach check" hint="Sends hash prefixes to haveibeenpwned.com"><Switch aria-label="Breach check" checked={s.breachCheck} onCheckedChange={(v) => void patch({ breachCheck: v })} /></Row>
         {extra}
@@ -154,6 +165,7 @@ export function SettingsPanel({ onTrash, extra }: { onTrash?: () => void; extra?
 
       {unlocked && (
         <Group title="Vault">
+          {!!repair.data && <Link title={fixing ? 'Repairing…' : 'Repair websites for other Bitwarden apps'} value={repair.data} onClick={() => void fix()} />}
           <Link title={busy ? 'Syncing…' : 'Sync now'} onClick={() => void sync()} />
           {onTrash && <Link title="Trash" value={list.data?.items.filter((i) => i.deleted).length} onClick={onTrash} />}
           <Link title="Open in side panel" onClick={async () => { const w = await chrome.windows.getCurrent(); await chrome.sidePanel.open({ windowId: w.id! }); window.close(); }} />

@@ -15,6 +15,7 @@ import { cipherQ, listQ } from '../lib/queries';
 import { getDraft, setDraft, type Draft } from '../lib/ui-store';
 import { typeLabel } from '../lib/format';
 import { meterValue } from '../lib/health';
+import { PasswordGate } from '../components/PasswordGate';
 import { ItemIcon } from '../components/ItemIcon';
 import { Generator } from '../components/Generator';
 import { toast } from '../components/toast';
@@ -25,7 +26,7 @@ interface Values {
   username: string; password: string; totp: string; uris: { uri: string; match: number | null }[];
   card: Record<(typeof CARD_KEYS)[number], string>;
   identity: Record<IdentityKey, string>;
-  fields: { name: string; value: string; type: number }[];
+  fields: CipherInput['fields'];
 }
 
 const blank = <T extends string>(keys: readonly T[]) => Object.fromEntries(keys.map((k) => [k, ''])) as Record<T, string>;
@@ -37,7 +38,7 @@ function initial(type: number, c?: CipherView, draft?: Draft | null): Values {
     uris: c?.login?.uris.length ? c.login.uris.map((u) => ({ uri: u.uri, match: u.match ?? null })) : type === CipherType.Login ? [{ uri: draft?.uri ?? '', match: null }] : [],
     card: { ...blank(CARD_KEYS), ...(c?.card ?? {}) },
     identity: { ...blank(IDENTITY_KEYS), ...(c?.identity ?? {}) },
-    fields: c?.fields.map((f) => ({ name: f.name, value: f.value, type: f.type })) ?? [],
+    fields: c?.fields.map((f) => ({ name: f.name, value: f.value, type: f.type, linkedId: f.linkedId ?? null })) ?? [],
   };
 }
 
@@ -92,7 +93,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
         id: existing?.id ?? null, type, name: v.name.trim(), notes: v.notes,
         folderId: v.folderId || null, organizationId: existing?.organizationId ?? null, collectionIds: existing?.collectionIds ?? [],
         favorite: v.favorite, reprompt: v.reprompt ? 1 : 0,
-        fields: v.fields.filter((f) => f.name.trim() || f.value),
+        fields: v.fields.filter((f) => f.type === 3 || f.name.trim() || f.value),
         ...(type === CipherType.Login && { login: { username: v.username, password: v.password, totp: v.totp.trim(), uris: v.uris.filter((u) => u.uri.trim()).map((u) => ({ uri: u.uri.trim(), match: u.match })) } }),
         ...(type === CipherType.Card && { card: v.card }),
         ...(type === CipherType.Identity && { identity: v.identity }),
@@ -230,6 +231,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
                   <form.Field name={`fields[${i}].name`}>{(nf) => <Input aria-label={`Field ${i + 1} name`} placeholder="Name" className="w-[38%]" value={nf.state.value} onChange={(e) => nf.handleChange(e.target.value)} />}</form.Field>
                   <form.Field name={`fields[${i}].value`}>{(vf) => field.type === 2
                     ? <span className="flex flex-1 items-center pl-1"><Switch aria-label={`Field ${i + 1} value`} checked={vf.state.value === 'true'} onCheckedChange={(v) => vf.handleChange(String(v))} /></span>
+                    : field.type === 3 ? <span className="flex-1 px-3 text-xs text-muted-foreground">Linked to another field</span>
                     : <Input aria-label={`Field ${i + 1} value`} placeholder="Value" type={field.type === 1 ? 'password' : 'text'} value={vf.state.value} onChange={(e) => vf.handleChange(e.target.value)} />}</form.Field>
                   <Button type="button" variant="ghost" size="icon" aria-label={`Remove field ${i + 1}`} onClick={() => f.removeValue(i)}><X /></Button>
                 </div>
@@ -275,5 +277,6 @@ export function Editor({ id, type }: { id?: string; type?: number }) {
   const done = (savedId: string) => void nav({ to: '/item/$id', params: { id: savedId }, replace: true });
   if (id && q.isPending) return <div className="flex flex-col gap-3 p-4"><Skeleton className="h-9" /><Skeleton className="h-32" /></div>;
   if (id && q.isError) return <p role="alert" className="p-4 text-destructive-text">{q.error.message}</p>;
+  if (q.data?.needsPassword) return <div className="pt-4"><PasswordGate id={q.data.id} /></div>;
   return <EditorForm key={id ?? `new-${type}`} type={q.data?.type ?? type ?? CipherType.Login} existing={q.data} onDone={done} onCancel={cancel} />;
 }

@@ -33,31 +33,51 @@ async function pendingFor(tabId: number | undefined, url: string): Promise<Pendi
   return sameSite(p.url, url) ? p : null;
 }
 
+/** An https login never goes to an http page, where anyone on the network can read or change the form. */
+function secureEnough(c: CipherView, url: string): boolean {
+  const u = new URL(url);
+  if (u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true;
+  return c.login!.uris.some((r) => /^http:\/\//i.test(r.uri.trim()) && anyMatches([r], url));
+}
+
+/** A frame from another site inside this tab. The user sees the outer page's address, so nothing is offered there. */
+function foreignFrame(sender: chrome.runtime.MessageSender): boolean {
+  return sender.frameId !== 0 && !sameSite(sender.tab?.url ?? '', sender.url ?? '');
+}
+
+const INSECURE = 'This page is not secure (http), but the login was saved for https.';
 const REPROMPT = 'This item asks for your master password. Open Vaulty to use it.';
 
 export async function handleContent(req: CReq, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const url = sender.url ?? '';
   const tabId = sender.tab?.id;
   if (!isFillable(url)) throw new Error('Not a web page');
+  // Sandboxed frames report the origin "null" while keeping the URL of the site they were loaded from.
+  if (sender.origin !== new URL(url).origin) throw new Error('Not available in this frame');
   const settings = await getSettings();
 
   switch (req.c) {
     case 'state':
       return { status: await session.status(), autofillMenu: settings.autofillMenu, savePrompt: settings.savePrompt, theme: settings.theme } satisfies CState;
     case 'matches': {
-      if (!settings.autofillMenu) return [];
+      if (!settings.autofillMenu || foreignFrame(sender)) return [];
       const all = await matching(url);
       const list = req.kind === 'otp' ? all.filter((c) => !!c.login?.totp) : all;
-      return list.map((c): CMatch => ({ id: c.id, name: c.name, username: c.login!.username, hasTotp: !!c.login!.totp, reprompt: c.reprompt === 1 }));
+      return list.map((c): CMatch => ({ id: c.id, name: c.name, username: c.login!.username, hasTotp: !!c.login!.totp, reprompt: !session.isOpen(c) }));
     }
     case 'fill': {
+      if (foreignFrame(sender)) throw new Error('This form belongs to another site');
       const c = await owned(req.id, url);
-      if (c.reprompt === 1) throw new Error(REPROMPT);
+      if (!secureEnough(c, url)) throw new Error(INSECURE);
+      if (!session.isOpen(c)) throw new Error(REPROMPT);
+      await session.touch();
       return { username: c.login!.username, password: c.login!.password };
     }
     case 'totp': {
+      if (foreignFrame(sender)) throw new Error('This form belongs to another site');
       const c = await owned(req.id, url);
-      if (c.reprompt === 1) throw new Error(REPROMPT);
+      if (!secureEnough(c, url)) throw new Error(INSECURE);
+      if (!session.isOpen(c)) throw new Error(REPROMPT);
       const key = c.login!.totp;
       if (!key) throw new Error('No authenticator key on this item');
       await loadSdk();
@@ -69,7 +89,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
       await loadSdk();
       return generatePassword(DEFAULT_PASSWORD);
     case 'captured': {
-      if (!settings.savePrompt || tabId === undefined || (await session.status()) !== 'unlocked') return null;
+      if (!settings.savePrompt || tabId === undefined || foreignFrame(sender) || (await session.status()) !== 'unlocked') return null;
       if ((await getLocal('neverSave'))?.includes(new URL(url).hostname)) return null;
       const same = (await matching(url)).filter((c) => c.login!.username === req.username);
       if (same.some((c) => c.login!.password === req.password)) return null; // already saved
@@ -87,6 +107,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
     case 'savePending': {
       const p = await pendingFor(tabId, url);
       if (!p) throw new Error('Nothing to save');
+      if (p.existingId) await session.requireOpen(p.existingId);
       await session.upsertLogin({ id: p.existingId, url: p.url, username: p.username, password: p.password, name: req.name?.trim() || undefined });
       await removeSession('pending');
       return null;

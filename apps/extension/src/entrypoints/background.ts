@@ -1,5 +1,5 @@
 import { session } from '@/background/session';
-import { pkDecide, pkView, registerPasskeyListeners } from '@/background/passkeys';
+import { pkDecide, pkVerify, pkView, registerPasskeyListeners } from '@/background/passkeys';
 import { registerTwoFactorListeners, tfResult, tfView } from '@/background/twofactor';
 import { handleContent, matching } from '@/background/content-api';
 import { parseCReq, type BgToContent } from '@/lib/content-protocol';
@@ -7,7 +7,7 @@ import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { fromB64, toB64 } from '@vaulty/core/b64';
 import { generatePassphrase, generatePassword } from '@vaulty/core/generator';
 import { parseReq, type Req, type Res, type StatusInfo } from '@/lib/messages';
-import { DEFAULT_SETTINGS, getLocal, getSettings, setLocal, type Settings } from '@/lib/storage';
+import { DEFAULT_SETTINGS, getLocal, getSession, getSettings, setLocal, type Settings } from '@/lib/storage';
 
 const SETTING_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
 
@@ -16,6 +16,7 @@ async function statusInfo(): Promise<StatusInfo> {
   return {
     status: await session.status(),
     account: account ? { email: account.email, serverUrl: account.serverUrl } : null,
+    sync: { at: (await getLocal('syncedAt')) ?? 0, error: (await getSession('syncError')) ?? null },
   };
 }
 
@@ -49,25 +50,30 @@ async function handle(req: Req): Promise<unknown> {
     case 'lock': return session.lock();
     case 'logout': return session.logout();
     case 'sync': return session.sync();
+    case 'uriRepairCount': return session.uriRepairCount();
+    case 'repairUris': return session.repairUris();
     case 'list': return session.getList();
-    case 'cipher': {
-      const c = await session.getCipher(req.id);
-      if (!c) throw new Error('Item not found');
-      return c;
-    }
+    case 'cipher': return session.viewCipher(req.id);
+    case 'grantItem': return session.grantItem(req.id, req.password);
     case 'touch': return session.touch();
     case 'pkRequest': return pkView(req.req);
-    case 'pkDecide': pkDecide(req.req, { action: req.action, cipherId: req.cipherId, credentialId: req.credentialId }); return null;
-    case 'saveCipher': return session.saveCipher(req.cipher);
+    case 'pkVerify': return pkVerify(req.req, req.cipherId, req.password);
+    case 'pkDecide': await pkDecide(req.req, { action: req.action, cipherId: req.cipherId, credentialId: req.credentialId }); return null;
+    case 'saveCipher':
+      if (req.cipher.id) await session.requireOpen(req.cipher.id);
+      return session.saveCipher(req.cipher);
     case 'deleteCipher': return session.deleteCipher(req.id, req.permanent);
     case 'restoreCipher': return session.restoreCipher(req.id);
     case 'setFavorite': return session.setFavorite(req.id, req.favorite);
     case 'saveFolder': return session.saveFolder(req.id, req.name);
     case 'deleteFolder': return session.deleteFolder(req.id);
-    case 'totp': return session.totp(req.id);
+    case 'totp':
+      await session.requireOpen(req.id);
+      return session.totp(req.id);
     case 'addAttachment': return session.addAttachment(req.id, req.fileName, fromB64(req.data));
     case 'deleteAttachment': return session.deleteAttachment(req.id, req.attachmentId);
     case 'getAttachment': {
+      await session.requireOpen(req.id);
       const a = await session.getAttachment(req.id, req.attachmentId);
       return { name: a.name, data: toB64(a.data) };
     }
@@ -77,7 +83,7 @@ async function handle(req: Req): Promise<unknown> {
     }
     case 'clipboardClear': return scheduleClipboardClear(req.sec);
     case 'summary': return session.summary();
-    case 'health': return session.health(req.exposed && (await getSettings()).breachCheck);
+    case 'health': return req.cached ? session.cachedHealth() : session.health(req.exposed && (await getSettings()).breachCheck);
     case 'strength': return session.strength(req.id, req.password);
     case 'siteMatches': {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -126,6 +132,16 @@ async function openSidePanel(windowId?: number) {
   await chrome.sidePanel.open({ windowId: w });
 }
 
+/** Content scripts cannot read extension storage, so they are told when to ask for the state again. */
+async function announce() {
+  for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) if (t.id !== undefined) void toTab(t.id, { v: 'state-changed' });
+}
+
+/** A copied secret should not outlive the unlocked vault. Only clears when a timed clear is still pending. */
+async function flushClipboard() {
+  if (await chrome.offscreen.hasDocument()) await chrome.runtime.sendMessage({ t: 'offscreenClipboardFlush' }).catch(() => {});
+}
+
 function toTab(tabId: number, msg: BgToContent, frameId?: number) {
   return chrome.tabs.sendMessage(tabId, msg, frameId !== undefined ? { frameId } : undefined).catch(() => {});
 }
@@ -152,7 +168,11 @@ export default defineBackground(() => {
     }
   });
   chrome.storage.onChanged.addListener((c, area) => {
-    if (area === 'local' && c.settings) void applySurface();
+    if (area === 'local' && c.settings) { void applySurface(); void announce(); }
+    if (area === 'session' && c.status && c.status.newValue !== c.status.oldValue) {
+      void announce();
+      if (c.status.newValue !== 'unlocked') void flushClipboard();
+    }
   });
 
   chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
@@ -180,7 +200,9 @@ export default defineBackground(() => {
 
   chrome.alarms.onAlarm.addListener((a) => void session.onAlarm(a.name));
 
-  chrome.idle.setDetectionInterval(60);
+  void session.startSyncAlarm();
+
+  chrome.idle.setDetectionInterval(300);
   chrome.idle.onStateChanged.addListener(async (state) => {
     if (state === 'locked' || state === 'idle') {
       if ((await getSettings()).lockOnIdle) await session.lock();
@@ -188,5 +210,6 @@ export default defineBackground(() => {
   });
 
   // storage.session is cleared on browser restart; a restart leaves the account "locked".
-  chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
+  void chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+  void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 });

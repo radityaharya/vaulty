@@ -9,7 +9,7 @@ const rpID = 'example.test', origin = 'https://example.test';
 const opts = await generateRegistrationOptions({ rpName: 'Example', rpID, userName: 'alice', userDisplayName: 'Alice', attestationType: 'none' });
 const { credential, result } = await createPasskey({
   rpId: rpID, rpName: 'Example', origin, challenge: opts.challenge,
-  user: { id: opts.user.id, name: 'alice', displayName: 'Alice' }, discoverable: true,
+  user: { id: opts.user.id, name: 'alice', displayName: 'Alice' }, discoverable: true, userVerified: true,
 });
 
 let reg;
@@ -27,7 +27,7 @@ ok(credentialIdToWire(credential.credentialId) === result.credentialId, 'stored 
 ok(credential.keyAlgorithm === 'ECDSA' && credential.keyCurve === 'P-256' && credential.keyType === 'public-key', 'stored in the Bitwarden cipher field format');
 
 const aopts = await generateAuthenticationOptions({ rpID, allowCredentials: [{ id: result.credentialId }], userVerification: 'required' });
-const a = await assertPasskey({ credential, rpId: rpID, origin, challenge: aopts.challenge });
+const a = await assertPasskey({ credential, rpId: rpID, origin, challenge: aopts.challenge, userVerified: true });
 let auth;
 try {
   auth = await verifyAuthenticationResponse({
@@ -55,7 +55,7 @@ ok(!wrong, 'a different challenge is rejected');
 let allOk = true;
 for (let i = 0; i < 200 && allOk; i++) {
   const o = await generateAuthenticationOptions({ rpID, allowCredentials: [{ id: result.credentialId }] });
-  const s = await assertPasskey({ credential, rpId: rpID, origin, challenge: o.challenge });
+  const s = await assertPasskey({ credential, rpId: rpID, origin, challenge: o.challenge, userVerified: true });
   try {
     const v = await verifyAuthenticationResponse({
       expectedChallenge: o.challenge, expectedOrigin: origin, expectedRPID: rpID,

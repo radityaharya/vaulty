@@ -34,6 +34,13 @@ export class TwoFactorRequiredError extends Error {
   }
 }
 
+const TIMEOUT_MS = 30_000;
+
+async function request(url: string, init: RequestInit): Promise<Response> {
+  try { return await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) }); }
+  catch (e) { throw new Error(e instanceof DOMException && e.name === 'TimeoutError' ? 'The server took too long to answer' : 'Could not reach the server'); }
+}
+
 export class InvalidGrantError extends ApiError {}
 
 export interface TwoFactorInput {
@@ -94,7 +101,7 @@ export class ApiClient {
   }
 
   async prelogin(email: string): Promise<KdfConfig> {
-    const res = await fetch(`${this.identityUrl}/accounts/prelogin`, {
+    const res = await request(`${this.identityUrl}/accounts/prelogin`, {
       method: 'POST',
       headers: ApiClient.headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ email }),
@@ -110,7 +117,7 @@ export class ApiClient {
   }
 
   private async tokenRequest(form: Record<string, string>): Promise<TokenResponse> {
-    const res = await fetch(`${this.identityUrl}/connect/token`, {
+    const res = await request(`${this.identityUrl}/connect/token`, {
       method: 'POST',
       headers: ApiClient.headers({ 'Content-Type': 'application/x-www-form-urlencoded' }),
       body: new URLSearchParams(form).toString(),
@@ -179,7 +186,7 @@ export class ApiClient {
 
   /** Ask the server to email a 2FA code. */
   async sendEmailLogin(email: string, authHash: string, deviceId: string): Promise<void> {
-    const res = await fetch(`${this.apiUrl}/two-factor/send-email-login`, {
+    const res = await request(`${this.apiUrl}/two-factor/send-email-login`, {
       method: 'POST',
       headers: ApiClient.headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ email, masterPasswordHash: authHash, deviceIdentifier: deviceId }),
@@ -196,7 +203,7 @@ export class ApiClient {
     path: string,
     body?: unknown,
   ): Promise<{ status: number; data: T }> {
-    const res = await fetch(`${this.apiUrl}${path}`, {
+    const res = await request(`${this.apiUrl}${path}`, {
       method,
       headers: ApiClient.headers({
         Authorization: `Bearer ${accessToken}`,

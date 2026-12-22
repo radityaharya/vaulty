@@ -19,6 +19,8 @@ export default defineContentScript({
       if (d.vaultyPk !== 'req' || (d.kind !== 'create' && d.kind !== 'get')) return;
       const reply = (ok: boolean, payload: unknown) =>
         window.postMessage(ok ? { vaultyPk: 'res', id: d.id, ok, data: payload } : { vaultyPk: 'res', id: d.id, ok, error: payload }, window.origin);
+      // A window may only open after the user has interacted with this page. Otherwise Chrome's own rules apply.
+      if (!navigator.userActivation.hasBeenActive) { reply(false, 'pk:fallback'); return; }
       chrome.runtime.sendMessage({ c: d.kind === 'create' ? 'pkCreate' : 'pkGet', opts: d.opts }).then(
         (r: { ok: boolean; data?: unknown; error?: string } | undefined) => {
           if (r?.ok) reply(true, r.data);

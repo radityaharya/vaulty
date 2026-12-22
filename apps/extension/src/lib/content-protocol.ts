@@ -91,10 +91,10 @@ export function parseCReq(raw: unknown): CReq | null {
 }
 
 /** Background -> content script. Sent only by our own background (checked via sender.id). */
-export type BgToContent = { v: 'open-menu' } | { v: 'fill-generated' } | { v: 'fill-login'; id: string };
+export type BgToContent = { v: 'state-changed' } | { v: 'open-menu' } | { v: 'fill-generated' } | { v: 'fill-login'; id: string };
 export function parseBgToContent(raw: unknown): BgToContent | null {
   if (!raw || typeof raw !== 'object') return null;
   const { v, id } = raw as { v?: unknown; id?: unknown };
   if (v === 'fill-login') return typeof id === 'string' && id.length <= 64 ? { v, id } : null;
-  return v === 'open-menu' || v === 'fill-generated' ? { v } : null;
+  return v === 'state-changed' || v === 'open-menu' || v === 'fill-generated' ? { v } : null;
 }

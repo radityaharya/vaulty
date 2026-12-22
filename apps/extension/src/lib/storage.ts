@@ -1,4 +1,5 @@
 import type { KdfConfig } from '@vaulty/core/crypto';
+import type { HealthData } from './messages';
 import type { WireSync } from '@vaulty/core/vault/types';
 
 export interface Settings {
@@ -61,8 +62,14 @@ export interface SessionSchema {
   accessToken: string;
   accessExpiresAt: number;
   status: 'loggedOut' | 'locked' | 'unlocked';
+  /** When the vault must be locked, even if the alarm was missed during sleep. */
+  lockAt: number;
+  /** Why the last sync failed, or null when it worked. */
+  syncError: string | null;
   syncedAt: number;
   vaultVersion: number;
+  /** Last password health result (scores and names, no passwords). In memory only; cleared on lock. */
+  health: { version: number; data: HealthData };
   /** A just-submitted login waiting for the user to confirm saving it. In memory only; cleared on lock and after 2 minutes. */
   pending: PendingSave;
   /** A WebAuthn 2FA challenge waiting for the twofactor.html window. */

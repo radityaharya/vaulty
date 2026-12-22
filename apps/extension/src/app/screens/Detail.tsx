@@ -15,6 +15,7 @@ import { useCopy } from '../lib/use-settings';
 import { meterValue } from '../lib/health';
 import { toast } from '../components/toast';
 import { TotpField } from '../components/TotpField';
+import { PasswordGate } from '../components/PasswordGate';
 import { ItemIcon } from '../components/ItemIcon';
 import { FieldGroup, FieldRow } from '../components/vaulty/field-group';
 import { StrengthMeter } from '../components/vaulty/strength-meter';
@@ -197,6 +198,7 @@ function Body({ c }: { c: CipherView }) {
         <Group title="Custom fields">
           {c.fields.map((f, i) => f.type === 2
             ? <FieldRow key={i} label={f.name || 'Field'} value={f.value === 'true' ? 'Yes' : 'No'} />
+            : f.type === 3 ? <FieldRow key={i} label={f.name || 'Field'} value="Linked to another field" />
             : <Value key={i} label={f.name || 'Field'} value={f.value} secret={f.type === 1} />)}
         </Group>
       )}
@@ -297,7 +299,7 @@ export function DetailPane({ id, onBack }: { id: string; onBack?: () => void }) 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {q.isPending && <div className="p-4"><Skeleton className="h-40 rounded-xl" /></div>}
         {q.isError && <p role="alert" className="p-4 text-destructive-text">{q.error.message}</p>}
-        {c && <Body c={c} />}
+        {c && (c.needsPassword ? <PasswordGate id={c.id} /> : <Body c={c} />)}
       </div>
     </div>
   );

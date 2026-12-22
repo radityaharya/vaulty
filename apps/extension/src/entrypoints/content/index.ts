@@ -47,6 +47,24 @@ function hardenHost(host: HTMLElement) {
   try { host.popover = 'manual'; host.showPopover(); } catch { /* old page state: stay in normal flow */ }
 }
 
+/**
+ * True only while Chrome itself reports the element as fully visible: not transparent, covered, clipped or filtered.
+ * Pages can restyle our host element, so a click only counts if the user could see what they clicked.
+ */
+function watchVisible(el: HTMLElement): () => Promise<boolean> {
+  let visible = false;
+  const io = new IntersectionObserver((entries) => {
+    visible = !!(entries.at(-1) as (IntersectionObserverEntry & { isVisible?: boolean }) | undefined)?.isVisible;
+    if (!el.isConnected) io.disconnect();
+  }, { threshold: [0, 0.5, 1], trackVisibility: true, delay: 100 } as IntersectionObserverInit);
+  io.observe(el);
+  // Chrome reports visibility at most every 100 ms, and never while the opening animation runs.
+  return async () => {
+    for (let i = 0; i < 12 && !visible && el.isConnected; i++) await new Promise((r) => setTimeout(r, 50));
+    return visible && el.isConnected;
+  };
+}
+
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   allFrames: true,
@@ -65,7 +83,19 @@ export default defineContentScript({
     });
     ui.mount();
     hardenHost(ui.shadowHost);
-    void loadFonts();
+
+    // Chrome's visibility tracking can miss a later opacity change, so any edit to the host closes the UI and is undone.
+    const guard = new MutationObserver(() => {
+      hideAll();
+      prompt?.remove(); prompt = null;
+      hardenHost(ui.shadowHost);
+      guard.takeRecords();
+    });
+    guard.observe(ui.shadowHost, { attributes: true, attributeFilter: ['style', 'popover', 'hidden', 'class'] });
+    const hostIntact = () => {
+      const cs = getComputedStyle(ui.shadowHost);
+      return ui.shadowHost.matches(':popover-open') && cs.opacity === '1' && cs.filter === 'none' && cs.clipPath === 'none' && cs.visibility === 'visible';
+    };
 
     const root = h('div', 'root');
     ui.uiContainer.append(root);
@@ -73,13 +103,17 @@ export default defineContentScript({
     const prefersDark = matchMedia('(prefers-color-scheme: dark)');
     const applyTheme = (t: CState['theme']) => root.classList.toggle('dark', t === 'dark' || (t === 'system' && prefersDark.matches));
     let theme: CState['theme'] = 'system';
+    let fonts: Promise<void> | null = null;
+    const useFonts = () => { fonts ??= loadFonts(); };
 
     // ---------------------------------------------------------------- inline menu
     let anchor: HTMLInputElement | null = null;
     let kind: Kind | null = null;
     let trigger: HTMLButtonElement | null = null;
     let menu: HTMLElement | null = null;
-    let rows: HTMLElement[] = [];
+    let prompt: HTMLElement | null = null;
+    let rows: { el: HTMLElement; pick: () => void }[] = [];
+    let menuVisible = async () => false;
     let selected = -1;
     let raf = 0;
 
@@ -111,8 +145,8 @@ export default defineContentScript({
 
     function select(i: number) {
       selected = rows.length ? (i + rows.length) % rows.length : -1;
-      rows.forEach((r, n) => r.setAttribute('aria-selected', String(n === selected)));
-      rows[selected]?.scrollIntoView({ block: 'nearest' });
+      rows.forEach((r, n) => r.el.setAttribute('aria-selected', String(n === selected)));
+      rows[selected]?.el.scrollIntoView({ block: 'nearest' });
     }
 
     const row = (avatar: Node, title: string, sub: string, onPick: () => void, badge?: string) => {
@@ -124,9 +158,10 @@ export default defineContentScript({
       b.append(av, text);
       if (badge) b.append(h('span', 'badge', badge));
       b.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the page's field
-      b.addEventListener('click', onPick);
-      b.addEventListener('mousemove', () => select(rows.indexOf(b)));
-      rows.push(b);
+      const pick = () => void menuVisible().then((ok) => { if (ok && hostIntact()) onPick(); });
+      b.addEventListener('click', (e) => { if (e.isTrusted) pick(); });
+      b.addEventListener('mousemove', () => select(rows.findIndex((r) => r.el === b)));
+      rows.push({ el: b, pick });
       return b;
     };
 
@@ -139,6 +174,7 @@ export default defineContentScript({
       theme = state.theme; applyTheme(theme);
       if (!state.autofillMenu || state.status === 'loggedOut') return;
 
+      useFonts();
       closeMenu();
       rows = [];
       const m = h('div', 'menu', undefined, { role: 'listbox', 'aria-label': 'Vaulty' });
@@ -170,6 +206,7 @@ export default defineContentScript({
         }
       }
       root.append(m);
+      menuVisible = watchVisible(m);
       m.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
       place();
     }
@@ -201,7 +238,7 @@ export default defineContentScript({
       if (!a) return;
       try {
         const pw = await call<string>({ c: 'generate' });
-        for (const f of newPasswordFields(a)) setValue(f, pw);
+        for (const f of newPasswordFields(a)) { setValue(f, pw); typed.set(f, pw); }
         a.focus({ preventScroll: true });
         closeMenu();
       } catch (e) { toast(e instanceof Error ? e.message : 'Could not generate'); }
@@ -220,13 +257,14 @@ export default defineContentScript({
       trigger = h('button', status === 'locked' ? 'trigger locked' : 'trigger', undefined, { type: 'button', 'aria-label': 'Open Vaulty autofill menu', tabindex: '-1' });
       trigger.append(icon('keyhole'));
       trigger.addEventListener('mousedown', (e) => e.preventDefault());
-      trigger.addEventListener('click', () => (menu ? closeMenu() : void openMenu()));
+      trigger.addEventListener('click', (e) => e.isTrusted && (menu ? closeMenu() : void openMenu()));
       root.append(trigger);
       place();
       if (autoOpen) void openMenu();
     }
 
     document.addEventListener('focusin', (e) => {
+      if (!e.isTrusted) return;
       const el = e.composedPath()[0];
       const k = classify(el as Element);
       if (!k || !(el instanceof HTMLInputElement)) { if (!ui.shadowHost.contains(el as Node)) hideAll(); return; }
@@ -236,10 +274,10 @@ export default defineContentScript({
     }, true);
 
     document.addEventListener('keydown', (e) => {
-      if (!menu || e.target !== anchor) return;
+      if (!e.isTrusted || !menu || e.target !== anchor) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); select(selected + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); select(selected - 1); }
-      else if (e.key === 'Enter' && selected >= 0) { e.preventDefault(); e.stopPropagation(); rows[selected]?.click(); }
+      else if (e.key === 'Enter' && selected >= 0) { e.preventDefault(); e.stopPropagation(); rows[selected]?.pick(); }
       else if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); }
       else if (e.key === 'Tab') closeMenu();
     }, true);
@@ -280,6 +318,7 @@ export default defineContentScript({
         fillFromPopup(m.id).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : 'Could not fill' }));
         return true;
       }
+      if (m.v === 'state-changed') refreshState();
       if (m.v === 'open-menu') openForActive();
       if (m.v === 'fill-generated') {
         const el = document.activeElement;
@@ -289,32 +328,38 @@ export default defineContentScript({
 
     // ---------------------------------------------------------------- save / update prompt
     let sentFor = '';
+    /** Passwords the user really typed (or generated here). A page can prefill a form and submit it, but not fake these. */
+    const typed = new WeakMap<EventTarget, string>();
+    document.addEventListener('input', (e) => {
+      const el = e.composedPath()[0];
+      if (e.isTrusted && el instanceof HTMLInputElement && el.type === 'password') typed.set(el, el.value);
+    }, true);
     function capture(scope: ParentNode) {
       const s = readSubmitted(scope);
-      if (!s) return;
+      if (!s || typed.get(s.field) !== s.password) return;
       const sig = `${s.username}\u0000${s.password}`;
       if (sig === sentFor) return;
       sentFor = sig;
       void call({ c: 'captured', username: s.username, password: s.password })
         .then(() => (window === top ? setTimeout(showPending, 900) : undefined)).catch(() => {});
     }
-    document.addEventListener('submit', (e) => capture((e.target as HTMLFormElement) ?? document), true);
+    document.addEventListener('submit', (e) => e.isTrusted && capture((e.target as HTMLFormElement) ?? document), true);
     document.addEventListener('click', (e) => {
       const b = (e.target as Element | null)?.closest?.('button, input[type=submit], [role=button]');
-      if (!b || ui.shadowHost.contains(b)) return;
+      if (!e.isTrusted || !b || ui.shadowHost.contains(b)) return;
       const form = (b as HTMLButtonElement).form ?? b.closest('form');
       if (form || document.querySelector('input[type=password]')) capture(form ?? document);
     }, true);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type === 'password') capture(e.target.form ?? document);
+      if (e.isTrusted && e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type === 'password') capture(e.target.form ?? document);
     }, true);
 
-    let prompt: HTMLElement | null = null;
     async function showPending() {
       if (window !== top || prompt) return;
       let p: CPending | null = null;
       try { p = await call<CPending | null>({ c: 'pending' }); } catch { return; }
       if (!p) return;
+      useFonts();
       const state = await call<CState>({ c: 'state' }).catch(() => null);
       if (state) { theme = state.theme; applyTheme(theme); }
       const el = h('div', 'prompt', undefined, { role: 'dialog', 'aria-label': p.mode === 'update' ? 'Update login' : 'Save login' });
@@ -346,28 +391,30 @@ export default defineContentScript({
       const err = h('div', 'toast', undefined, { role: 'alert' }); err.hidden = true;
       el.append(actions, err);
       const dismiss = () => { void call({ c: 'dismissPending' }).catch(() => {}); el.remove(); prompt = null; };
+      let promptVisible = async () => false;
       close.addEventListener('click', dismiss);
       never.addEventListener('click', () => { void call({ c: 'neverSave' }).catch(() => {}); el.remove(); prompt = null; });
       const save = async () => {
+        if (!(await promptVisible()) || !hostIntact()) return;
         yes.disabled = true;
         try { await call({ c: 'savePending', name: nameInput?.value.trim() || undefined }); el.remove(); prompt = null; }
         catch (e) { err.hidden = false; err.textContent = e instanceof Error ? e.message : 'Could not save'; yes.disabled = false; }
       };
-      yes.addEventListener('click', () => void save());
+      yes.addEventListener('click', (e) => { if (e.isTrusted) void save(); });
       el.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') dismiss();
-        else if (e.key === 'Enter' && e.target === nameInput) { e.preventDefault(); void save(); }
+        else if (e.isTrusted && e.key === 'Enter' && e.target === nameInput) { e.preventDefault(); void save(); }
       });
       root.append(el);
-      yes.focus({ preventScroll: true });
+      promptVisible = watchVisible(el);
     }
     if (window === top) void showPending();
 
     // The state that matters can change while a page is open (lock, setting changes).
-    chrome.storage.onChanged.addListener((c, area) => {
-      if (area === 'local' && c.settings) void call<CState>({ c: 'state' }).then((s) => { theme = s.theme; applyTheme(theme); if (!s.autofillMenu) hideAll(); }).catch(() => {});
-      if (area === 'session' && c.status) hideAll();
-    });
+    function refreshState() {
+      hideAll();
+      void call<CState>({ c: 'state' }).then((s) => { theme = s.theme; applyTheme(theme); }).catch(() => {});
+    }
     prefersDark.addEventListener('change', () => applyTheme(theme));
 
     // Pick up fields focused before the script finished loading.

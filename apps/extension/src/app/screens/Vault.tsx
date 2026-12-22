@@ -15,7 +15,7 @@ import {
   DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@vaulty/ui/primitives/dropdown-menu';
 import { cn } from '@vaulty/ui/lib/utils';
-import { healthQ, listQ, siteQ } from '../lib/queries';
+import { cachedHealthQ, listQ, siteQ, statusQ } from '../lib/queries';
 import { setScope, setSort, useScope, useSort, type Sort } from '../lib/ui-store';
 import { TYPE_SCOPES, applyScope, makeSearch, scopeLabel, type Scope } from '../lib/search';
 import { typeLabel } from '../lib/format';
@@ -91,6 +91,27 @@ function ScopeMenu({ onNewFolder, onSync }: { onNewFolder: () => void; onSync: (
   );
 }
 
+const ago = (at: number) => {
+  const min = Math.floor((Date.now() - at) / 60_000);
+  return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} d ago`;
+};
+
+function SyncStatus({ onSync }: { onSync: () => Promise<void> }) {
+  const { data } = useQuery(statusQ);
+  const [busy, setBusy] = useState(false);
+  if (!data) return null;
+  const { at, error } = data.sync;
+  const old = Date.now() - at > 24 * 60 * 60_000;
+  const label = busy ? 'Syncing' : error ? 'Sync failed' : old ? `Synced ${ago(at)}` : 'Synced';
+  return (
+    <button type="button" aria-label="Sync now" title={error ?? `Synced ${ago(at)}. Click to sync now.`} disabled={busy}
+      onClick={() => { setBusy(true); void onSync().finally(() => setBusy(false)); }}
+      className="flex h-6 shrink-0 items-center gap-1.5 rounded-xs px-1 text-xs text-muted-foreground hover:text-foreground">
+      <span aria-hidden className={cn('size-1.5 rounded-full', busy ? 'animate-pulse bg-muted-foreground' : error ? 'bg-destructive' : old ? 'bg-[#D99A1B]' : 'bg-success')} />{label}
+    </button>
+  );
+}
+
 function Chips() {
   const scope = useScope();
   const { data } = useQuery(listQ);
@@ -122,7 +143,7 @@ function SiteCard({ item, host, matches, onOpen }: { item: ListItem; host: strin
   return (
     <div className="px-3.5 pb-2 pt-2.5">
       <SiteMatchCard host={host} matches={matches} name={item.name} username={item.username} favorite={item.favorite} totp={info?.code} remaining={remaining}
-        onOpen={onOpen} onFill={() => void fillOnSite(item.id)} onCopyPassword={() => void copyPassword()} onCopyCode={() => info && void copy(info.code, 'Code')} />
+        onOpen={onOpen} onFill={() => (item.reprompt ? onOpen() : void fillOnSite(item.id))} onCopyPassword={() => (item.reprompt ? onOpen() : void copyPassword())} onCopyCode={() => info && void copy(info.code, 'Code')} />
     </div>
   );
 }
@@ -150,7 +171,7 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
   const { settings, patch } = useSettings();
   const { data, isPending, isError, error } = useQuery(listQ);
   const site = useQuery(siteQ);
-  const health = useQuery(healthQ(false));
+  const health = useQuery(cachedHealthQ);
   const [raw, setRaw] = useState('');
   const [query] = useDebouncedValue(raw, { wait: 90 });
   const scope = useScope();
@@ -232,14 +253,12 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
 
   return (
     <Shell section="vault">
-      <div className="flex min-h-0 min-w-0 flex-1" onKeyDown={onKey}>
-        <section aria-label="Items" className={cn('flex min-h-0 flex-col', wide ? 'w-[292px] shrink-0 border-r border-border' : 'min-w-0 flex-1')}>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <section aria-label="Items" onKeyDown={onKey} className={cn('flex min-h-0 flex-col', wide ? 'w-[292px] shrink-0 border-r border-border' : 'min-w-0 flex-1')}>
           <header className="flex shrink-0 items-center gap-2 px-3.5 pb-2 pt-3">
             {!wide && <Brand />}
             <ScopeMenu onNewFolder={() => setFolderDlg({ id: null, name: '' })} onSync={() => void sync()} />
-            <button type="button" aria-label="Sync now" title={data ? `Synced ${new Date(data.syncedAt).toLocaleString()}` : 'Sync now'} onClick={() => void sync()} className="flex size-5 items-center justify-center">
-              <span className="size-1.5 rounded-full bg-success" />
-            </button>
+            <SyncStatus onSync={sync} />
             <span className="flex-1" />
             {!wide && (
               <>

@@ -3,7 +3,8 @@ import { pkAbort, pkAvailable, pkCreate, pkGet } from './passkeys';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
 import { generatePassword, DEFAULT_PASSWORD } from '@vaulty/core/generator';
 import { generateTotp } from '@vaulty/core/totp';
-import { anyMatches, isFillable, sameSite } from '@/lib/match';
+import { writeClipboard } from './clipboard';
+import { anyMatches, isFillable, sameHost, sameSite, siteName, uriMatches } from '@/lib/match';
 import { getLocal, getSession, getSettings, removeSession, setLocal, setSession, type PendingSave } from '@/lib/storage';
 import type { CMatch, CPending, CReq, CState } from '@/lib/content-protocol';
 import type { CipherView } from '@vaulty/core/vault/types';
@@ -11,12 +12,15 @@ import type { TotpInfo } from '@/lib/messages';
 
 const PENDING_TTL_MS = 2 * 60_000;
 
+/** Logins for this very host first, then the rest of the domain. Within each, the last used comes first. */
 export async function matching(url: string): Promise<CipherView[]> {
   if ((await session.status()) !== 'unlocked' || !isFillable(url)) return [];
   const { ciphers } = await session.getVault();
+  const used = (await getLocal('usage')) ?? {};
+  const exact = (c: CipherView) => Number(c.login!.uris.some((u) => sameHost(u, url)));
   return ciphers
     .filter((c) => c.type === 1 && !c.deletedDate && !c.decryptError && c.login && anyMatches(c.login.uris, url))
-    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
+    .sort((a, b) => exact(b) - exact(a) || (used[b.id] ?? 0) - (used[a.id] ?? 0) || Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
 }
 
 /** Re-checks on every fill that the item really belongs to the sender's URL, so a page can never ask for another site's secrets. */
@@ -45,6 +49,13 @@ function foreignFrame(sender: chrome.runtime.MessageSender): boolean {
   return sender.frameId !== 0 && !sameSite(sender.tab?.url ?? '', sender.url ?? '');
 }
 
+async function currentCode(key: string): Promise<TotpInfo> {
+  await loadSdk();
+  const now = Date.now();
+  const r = generateTotp(key, now);
+  return { code: r.code, period: r.period, steam: key.trim().toLowerCase().startsWith('steam://'), expiresAt: (Math.floor(now / 1000 / r.period) + 1) * r.period * 1000 };
+}
+
 const INSECURE = 'This page is not secure (http), but the login was saved for https.';
 const REPROMPT = 'This item asks for your master password. Open Vaulty to use it.';
 
@@ -63,7 +74,17 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
       if (!settings.autofillMenu || foreignFrame(sender)) return [];
       const all = await matching(url);
       const list = req.kind === 'otp' ? all.filter((c) => !!c.login?.totp) : all;
-      return list.map((c): CMatch => ({ id: c.id, name: c.name, username: c.login!.username, hasTotp: !!c.login!.totp, reprompt: !session.isOpen(c) }));
+      const folders = new Map((await session.getVault()).folders.map((f) => [f.id, f.name]));
+      return list.map((c): CMatch => {
+        const uris = c.login!.uris;
+        const here = uris.find((u) => sameHost(u, url));
+        const shown = (here ?? uris.find((u) => uriMatches(u, url)))?.uri.trim() ?? '';
+        return {
+          id: c.id, name: c.name, username: c.login!.username, hasPassword: !!c.login!.password, hasTotp: !!c.login!.totp, reprompt: !session.isOpen(c),
+          exact: !!here, host: shown.replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, ''), site: siteName(url),
+          folder: (c.folderId && folders.get(c.folderId)) || '', modified: c.revisionDate,
+        };
+      });
     }
     case 'fill': {
       if (foreignFrame(sender)) throw new Error('This form belongs to another site');
@@ -81,11 +102,28 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
       if (!session.isOpen(c)) throw new Error(REPROMPT);
       const key = c.login!.totp;
       if (!key) throw new Error('No authenticator key on this item');
-      await loadSdk();
-      const now = Date.now();
-      const r = generateTotp(key, now);
-      return { code: r.code, period: r.period, steam: key.trim().toLowerCase().startsWith('steam://'), expiresAt: (Math.floor(now / 1000 / r.period) + 1) * r.period * 1000 } satisfies TotpInfo;
+      return currentCode(key);
     }
+    case 'copy': {
+      // The value goes straight to the clipboard and is never sent to the page's process.
+      if (foreignFrame(sender)) throw new Error('This form belongs to another site');
+      const c = await owned(req.id, url);
+      const l = c.login!;
+      if (req.field !== 'username') {
+        if (!secureEnough(c, url)) throw new Error(INSECURE);
+        if (!session.isOpen(c)) throw new Error(REPROMPT);
+      }
+      const value = req.field === 'username' ? l.username : req.field === 'password' ? l.password : l.totp && (await currentCode(l.totp)).code;
+      if (!value) throw new Error('Nothing to copy');
+      await writeClipboard(value, settings.clipboardClearSec);
+      await session.touch();
+      await session.recordUse(c.id);
+      return null;
+    }
+    case 'newLogin':
+      if (foreignFrame(sender)) throw new Error('This form belongs to another site');
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`manager.html?site=${encodeURIComponent(new URL(url).origin)}#/new/1`), openerTabId: tabId });
+      return null;
     case 'generate':
       await loadSdk();
       return generatePassword(DEFAULT_PASSWORD);

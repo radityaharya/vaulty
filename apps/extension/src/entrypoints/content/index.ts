@@ -1,7 +1,7 @@
 import './overlay.css';
 import { allInputs, classify, deepActive, fillLogin, isVisible, newPasswordFields, readSubmitted, setValue, type Kind } from './fields';
 import { h, icon } from './dom';
-import type { BgToContent, CMatch, CPending, CReq, CState } from '@/lib/content-protocol';
+import type { BgToContent, CMatch, CopyField, CPending, CReq, CState } from '@/lib/content-protocol';
 import { parseBgToContent } from '@/lib/content-protocol';
 import type { TotpInfo } from '@/lib/messages';
 import { monogram } from '@/app/lib/monogram';
@@ -66,6 +66,8 @@ function watchVisible(el: HTMLElement): () => Promise<boolean> {
   };
 }
 
+const MENU_W = 288, CARD_W = 256;
+
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   allFrames: true,
@@ -113,7 +115,12 @@ export default defineContentScript({
     let trigger: HTMLButtonElement | null = null;
     let menu: HTMLElement | null = null;
     let prompt: HTMLElement | null = null;
-    let rows: { el: HTMLElement; pick: () => void }[] = [];
+    let rows: { el: HTMLElement; pick: () => void; match?: CMatch }[] = [];
+    /** Details of the highlighted login, beside the menu. */
+    let card: HTMLElement | null = null;
+    let cardFor: CMatch | null = null;
+    let cardVisible = async () => false;
+    let cardTimer: ReturnType<typeof setTimeout> | undefined;
     let menuVisible = async () => false;
     let selected = -1;
     /** What the user typed in the username field since focusing it. Text that was already there does not filter. */
@@ -122,7 +129,8 @@ export default defineContentScript({
     let opening = 0;
     let raf = 0;
 
-    const closeMenu = () => { opening++; menu?.remove(); menu = null; rows = []; selected = -1; anchor?.removeAttribute('aria-expanded'); };
+    const closeCard = () => { clearTimeout(cardTimer); card?.remove(); card = null; cardFor = null; };
+    const closeMenu = () => { opening++; closeCard(); menu?.remove(); menu = null; rows = []; selected = -1; anchor?.removeAttribute('aria-expanded'); };
     const removeTrigger = () => { trigger?.remove(); trigger = null; };
     const hideAll = () => { closeMenu(); removeTrigger(); anchor = null; kind = null; query = ''; dismissed = false; };
 
@@ -136,22 +144,92 @@ export default defineContentScript({
       }
       if (menu) {
         const below = innerHeight - r.bottom;
-        const up = below < Math.min(menu.offsetHeight, 340) + 8 && r.top > below;
+        const up = below < menu.offsetHeight + 8 && r.top > below;
         menu.classList.toggle('up', up);
-        const w = 288;
-        menu.style.left = `${Math.round(Math.min(Math.max(8, r.left), Math.max(8, innerWidth - w - 8)))}px`;
+        const left = Math.round(Math.min(Math.max(8, r.left), Math.max(8, innerWidth - MENU_W - 8)));
+        menu.style.left = `${left}px`;
         if (up) { menu.style.top = ''; menu.style.bottom = `${Math.round(innerHeight - r.top + 4)}px`; }
         else { menu.style.bottom = ''; menu.style.top = `${Math.round(r.bottom + 4)}px`; }
+        if (card) {
+          const right = left + MENU_W + 8;
+          const x = right + CARD_W + 8 <= innerWidth ? right : left - CARD_W - 8;
+          const h = card.offsetHeight;
+          const y = up ? r.top - 4 - h : r.bottom + 4;
+          card.hidden = x < 8 || h > innerHeight - 16; // no room beside the menu: do without
+          card.style.left = `${x}px`;
+          card.classList.toggle('left', x < left);
+          card.style.top = `${Math.round(Math.max(8, Math.min(y, innerHeight - h - 8)))}px`;
+        }
       }
     }
     const schedulePlace = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); };
     addEventListener('scroll', schedulePlace, true);
     addEventListener('resize', schedulePlace);
 
-    function select(i: number) {
+    function select(i: number, hovered = false) {
       selected = rows.length ? (i + rows.length) % rows.length : -1;
       rows.forEach((r, n) => r.el.setAttribute('aria-selected', String(n === selected)));
-      rows[selected]?.el.scrollIntoView({ block: 'nearest' });
+      if (!hovered) rows[selected]?.el.scrollIntoView({ block: 'nearest' });
+      clearTimeout(cardTimer);
+      const show = () => showCard(rows[selected]?.match ?? null);
+      // On the way to the card the pointer crosses other rows, so the card waits until it rests on one.
+      if (hovered && card) cardTimer = setTimeout(show, 140); else show();
+    }
+
+    function showCard(x: CMatch | null) {
+      if (!x) { closeCard(); return; }
+      if (x === cardFor) return;
+      cardFor = x;
+      const el = card ?? h('div', 'card', undefined, { role: 'group' });
+      el.setAttribute('aria-label', `Details of ${x.name}`);
+      el.replaceChildren();
+      const letter = monogram(x.name);
+      const top_ = h('div', 'top');
+      const av = h('span', letter ? 'avatar' : 'avatar icon');
+      av.append(letter ?? icon('key-round'));
+      const title = h('div', 'text');
+      title.append(h('span', 'title', x.name), h('span', 'sub', x.host));
+      top_.append(av, title);
+      const note = h('div', 'toast', undefined, { role: 'alert' }); note.hidden = true;
+
+      const line = (label: string, value: string, field?: CopyField) => {
+        const box = h('div', 'line');
+        const text = h('div', 'text');
+        text.append(h('span', 'lbl', label), h('span', 'val', value));
+        box.append(text);
+        if (!field) return box;
+        const b = h('button', 'copy', undefined, { type: 'button', tabindex: '-1', 'aria-label': `Copy ${label.toLowerCase()}`, title: `Copy ${label.toLowerCase()}` });
+        b.append(icon('copy'));
+        b.addEventListener('click', async (e) => {
+          if (!e.isTrusted || !(await cardVisible()) || !hostIntact()) return;
+          note.hidden = true;
+          try {
+            await call({ c: 'copy', id: x.id, field });
+            b.replaceChildren(icon('check')); b.classList.add('done'); b.setAttribute('aria-label', `${label} copied`);
+            setTimeout(() => { b.replaceChildren(icon('copy')); b.classList.remove('done'); b.setAttribute('aria-label', `Copy ${label.toLowerCase()}`); }, 1500);
+          } catch (err) { note.textContent = err instanceof Error ? err.message : 'Could not copy'; note.hidden = false; place(); }
+        });
+        box.append(b);
+        return box;
+      };
+      const lines = h('div', 'lines');
+      if (x.username) lines.append(line('Username', x.username, 'username'));
+      if (x.hasPassword) lines.append(line('Password', '••••••••', x.reprompt ? undefined : 'password'));
+      if (x.hasTotp) lines.append(line('One-time code', '••• •••', x.reprompt ? undefined : 'code'));
+      if (x.folder) lines.append(line('Folder', x.folder));
+      el.append(top_, lines);
+      if (x.reprompt) el.append(h('div', 'foot-note', 'Asks for your master password. Open Vaulty to use it.'));
+      const day = new Date(x.modified);
+      if (!Number.isNaN(+day)) el.append(h('div', 'foot-note', `Changed ${day.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`));
+      el.append(note);
+      if (!card) {
+        card = el;
+        el.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the page's field
+        el.addEventListener('mouseenter', () => { const n = rows.findIndex((r) => r.match === cardFor); if (n >= 0) select(n, true); clearTimeout(cardTimer); });
+        root.append(el);
+        cardVisible = watchVisible(el);
+      }
+      place();
     }
 
     /** The text with the typed part in bold. */
@@ -163,7 +241,7 @@ export default defineContentScript({
       return el;
     };
 
-    const row = (avatar: Node, title: string, sub: string, onPick: () => void, badge?: string) => {
+    const row = (avatar: Node, title: string, sub: string, onPick: () => void, badge?: string, match?: CMatch) => {
       const b = h('button', 'row', undefined, { type: 'button', role: 'option', 'aria-selected': 'false' });
       const av = h('span', avatar instanceof SVGElement ? 'avatar icon' : 'avatar');
       av.append(avatar);
@@ -171,12 +249,22 @@ export default defineContentScript({
       text.append(marked('name', title), marked('sub', sub));
       b.append(av, text);
       if (badge) b.append(h('span', 'badge', badge));
+      return pickable(b, onPick, match);
+    };
+
+    const pickable = (b: HTMLButtonElement, onPick: () => void, match?: CMatch) => {
       b.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the page's field
       const pick = () => void menuVisible().then((ok) => { if (ok && hostIntact()) onPick(); });
       b.addEventListener('click', (e) => { if (e.isTrusted) pick(); });
-      b.addEventListener('mousemove', () => select(rows.findIndex((r) => r.el === b)));
-      rows.push({ el: b, pick });
+      b.addEventListener('mousemove', () => { const n = rows.findIndex((r) => r.el === b); if (n !== selected) select(n, true); });
+      rows.push({ el: b, pick, match });
       return b;
+    };
+
+    const footButton = (name: string, label: string, req: CReq) => {
+      const b = h('button', 'foot-btn', undefined, { type: 'button', role: 'option', 'aria-selected': 'false' });
+      b.append(icon(name), h('span', undefined, label));
+      return pickable(b, () => { void call(req).catch(() => {}); closeMenu(); });
     };
 
     async function openMenu() {
@@ -191,14 +279,16 @@ export default defineContentScript({
       theme = state.theme; applyTheme(theme);
       if (!state.autofillMenu || state.status === 'loggedOut') return;
       if (query) {
-        matches = matches.filter((x) => x.name.toLowerCase().includes(query) || x.username.toLowerCase().includes(query));
+        matches = matches.filter((x) => x.name.toLowerCase().includes(query) || x.username.toLowerCase().includes(query) || x.host.toLowerCase().includes(query));
         if (!matches.length) { closeMenu(); return; } // a new account or a locked vault: stay out of the way while typing
       }
 
       useFonts();
       // The same element is kept while filtering: it does not animate again and Chrome keeps reporting it as visible.
-      const m = menu ?? h('div', 'menu', undefined, { role: 'listbox', 'aria-label': 'Vaulty' });
-      m.replaceChildren(); rows = []; selected = -1;
+      const box = menu ?? h('div', 'menu', undefined, { role: 'listbox', 'aria-label': 'Vaulty' });
+      const m = h('div', 'list', undefined, { role: 'presentation' });
+      closeCard();
+      box.replaceChildren(m); rows = []; selected = -1;
       a.setAttribute('aria-expanded', 'true');
 
       if (state.status === 'locked') {
@@ -207,11 +297,13 @@ export default defineContentScript({
         const newPw = k === 'password' && a.autocomplete === 'new-password';
         const genRow = () => row(icon('wand-sparkles'), 'Generate password', 'Fill a strong, unique password', () => void generate());
         if (newPw) { m.append(genRow()); if (matches.length) m.append(h('div', 'sep')); }
-        if (matches.length) m.append(h('div', 'head', k === 'otp' ? 'One-time codes' : 'Log in as…'));
-        for (const x of matches) {
-          const sub = k === 'otp' ? 'Fill one-time code' : x.username || 'No username';
+        const groups = [matches.filter((x) => x.exact), matches.filter((x) => !x.exact)] as const;
+        for (const [n, group] of groups.entries()) for (const [at, x] of group.entries()) {
+          if (at === 0) m.append(h('div', 'head', n === 1 ? `Elsewhere on ${x.site}` : k === 'otp' ? 'One-time codes' : 'Log in as…'));
+          const who = x.username || 'No username';
+          const sub = n === 1 && x.host && !x.name.toLowerCase().includes(x.host.toLowerCase()) ? `${who} · ${x.host}` : who;
           const letter = monogram(x.name);
-          m.append(row(letter ? document.createTextNode(letter) : icon('key-round'), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : undefined));
+          m.append(row(letter ? document.createTextNode(letter) : icon('key-round'), x.name, sub, () => void pick(x), x.reprompt ? 'Locked' : x.hasTotp && k !== 'otp' ? '2FA' : undefined, x));
         }
         if (!matches.length && !newPw) {
           const e = h('div', 'empty');
@@ -222,15 +314,23 @@ export default defineContentScript({
           if (matches.length) m.append(h('div', 'sep'));
           m.append(genRow());
         }
+        if (window === top) {
+          const foot = h('div', 'foot', undefined, { role: 'presentation' });
+          if (k !== 'otp') foot.append(footButton('plus', 'New login', { c: 'newLogin' }));
+          foot.append(footButton('search', 'Search vault', { c: 'openVault' }));
+          box.append(foot);
+        }
       }
       if (!menu) {
-        menu = m;
-        root.append(m);
-        menuVisible = watchVisible(m);
-        m.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+        menu = box;
+        root.append(box);
+        box.addEventListener('mousedown', (e) => e.preventDefault()); // a click between rows must not blur the field
+        menuVisible = watchVisible(box);
+        box.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
       }
-      m.scrollTop = 0;
       place();
+      // With an empty field Enter picks the first login. Once there is text, Enter belongs to the page until an arrow key is used.
+      if (rows[0]?.match && !a.value) select(0);
     }
 
     function toast(msg: string) {
@@ -296,7 +396,21 @@ export default defineContentScript({
       if (!k || !(el instanceof HTMLInputElement)) { if (!ui.shadowHost.contains(el as Node)) hideAll(); return; }
       if (el === anchor) return;
       hideAll();
-      void attach(el, k, true);
+      void attach(el, k, el !== away); // coming back to the window shows the button, not the menu
+      away = null;
+    }, true);
+
+    // The button is only there while its field has focus.
+    let away: HTMLInputElement | null = null;
+    document.addEventListener('focusout', (e) => {
+      const el = anchor;
+      if (!e.isTrusted || !el || e.composedPath()[0] !== el) return;
+      setTimeout(() => {
+        const still = deepActive() === el;
+        if (anchor !== el || (still && document.hasFocus())) return;
+        away = still ? el : null;
+        hideAll();
+      });
     }, true);
 
     document.addEventListener('keydown', (e) => {

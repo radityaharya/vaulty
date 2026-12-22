@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { anyMatches, isFillable, uriMatches } from './match';
+import { anyMatches, isFillable, sameHost, uriMatches } from './match';
 
 const m = (uri: string, page: string, match: number | null = null) => uriMatches({ uri, match }, page);
 
@@ -39,4 +39,12 @@ test('non-web pages never match', () => {
   expect(isFillable('chrome-extension://abc/popup.html')).toBe(false);
   expect(m('https://example.com', 'file:///x')).toBe(false);
   expect(anyMatches([{ uri: '', match: null }], 'https://example.com')).toBe(false);
+});
+test('same host: subdomains and ports are told apart, www is not', () => {
+  const same = (uri: string, page: string) => sameHost({ uri, match: null }, page);
+  expect(same('https://vault.example.com', 'https://vault.example.com/login')).toBe(true);
+  expect(same('example.com', 'https://www.example.com/')).toBe(true);
+  expect(same('https://chat.example.com', 'https://vault.example.com/')).toBe(false);
+  expect(same('http://10.0.0.1:3000', 'http://10.0.0.1:8080/')).toBe(false);
+  expect(same('', 'https://example.com')).toBe(false);
 });

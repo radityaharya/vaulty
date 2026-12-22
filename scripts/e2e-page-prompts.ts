@@ -76,7 +76,7 @@ const open = async (url: string, w = 700, h = 420) => {
   const { page, cdp } = await open(`${origin('normal')}/otp`);
   await page.focus('#otp');
   ok(!!(await waitFor(cdp, 'menu')), 'OTP field opens the menu');
-  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  await sleep(300); await page.keyboard.press('Enter');
   await sleep(500);
   const v = await page.$eval('#otp', (e) => (e as HTMLInputElement).value);
   const exp = [totp(seed.totpSecret), totp(seed.totpSecret, Date.now() - 1500)];
@@ -91,7 +91,7 @@ const open = async (url: string, w = 700, h = 420) => {
   await waitFor(cdp, 'menu');
   const probe = await page.evaluate(() => {
     const hosts = [...document.documentElement.children].filter((e) => e.shadowRoot === null && e.tagName.toLowerCase().includes('vaulty'));
-    return { hostCount: hosts.length, anyOpen: [...document.querySelectorAll('*')].some((e) => e.shadowRoot), text: document.documentElement.innerText.includes('Logins for this site') };
+    return { hostCount: hosts.length, anyOpen: [...document.querySelectorAll('*')].some((e) => e.shadowRoot), text: document.documentElement.innerText.includes('Log in as…') };
   });
   ok(probe.hostCount === 1 && !probe.anyOpen, 'shadow root is closed (page JS cannot reach it)', probe);
   ok(!probe.text, 'menu text is not visible to page DOM queries', probe);

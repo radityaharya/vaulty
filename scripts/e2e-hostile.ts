@@ -61,7 +61,7 @@ p = await visit(`${PLAIN}/otp`, 5000);
 got = await p.evaluate(() => (window as any).loot);
 ok(got?.u === '', 'scripted focus and keys get no one-time code', got); await p.close();
 
-const pickFirst = async (page: any) => { await sleep(1500); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(1200); };
+const pickFirst = async (page: any) => { await sleep(1500); await page.keyboard.press('Enter'); await sleep(1200); };
 p = await visit(`${PLAIN}/form`, 800); await p.focus('#u'); await pickFirst(p);
 got = await values(p); ok(got.u === 'carol' && got.p === 'S3cret-plain', 'control: a real user can still fill', got); await p.close();
 p = await visit(`${PLAIN}/shadow`, 800);

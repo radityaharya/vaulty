@@ -19,3 +19,7 @@ export const useSort = (): Sort => useSelector(ui, (s) => s.sort);
 /** Prefill for the next new login ("Login for this site"). */
 export const setDraft = (draft: Draft | null) => ui.setState((s) => ({ ...s, draft }));
 export const getDraft = () => ui.state.draft;
+
+/** "New login" in a page's menu opens the full tab with the site's address. */
+const site = new URLSearchParams(location.search).get('site');
+if (site && /^https?:\/\//.test(site) && URL.canParse(site)) setDraft({ name: new URL(site).hostname.replace(/^www\./, ''), uri: site });

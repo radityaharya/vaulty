@@ -23,7 +23,7 @@ Open `chrome://extensions`, turn on Developer mode, choose Load unpacked and pic
 - Login with email and master password, and two-step verification: authenticator app, email, YubiKey OTP, Duo, security key (WebAuthn), recovery code, remember this device
 - Vault: logins, cards, secure notes, identities and SSH keys; folders; favorites; trash; attachments; search; password history
 - One-time codes (TOTP and Steam) with a countdown
-- Autofill: inline menu in login fields that filters as you type, save and update prompts, generated passwords, one-time codes
+- Autofill: inline menu in login fields that filters as you type and shows the highlighted login's details, save and update prompts, generated passwords, one-time codes
 - Passkeys: create and sign in, stored in your vault
 - Health: weak, reused and (opt-in) breached passwords, as a list to work through
 - Password and passphrase generator

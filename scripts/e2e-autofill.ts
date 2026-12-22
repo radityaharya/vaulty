@@ -94,8 +94,7 @@ for (const n of names) {
   pixels[n] = createHash('sha256').update(png).digest('hex');
   if (n === 'normal' || n === 'hostile') writeFileSync(`${OUT}inline-menu${n === 'hostile' ? '-hostile-page' : ''}.png`, (await page.screenshot({ clip: { x: 0, y: 0, width: 700, height: 420 }, type: 'png' })) as Uint8Array);
 
-  // keyboard: arrow + enter fills username and password
-  await page.keyboard.press('ArrowDown');
+  // the first login is already highlighted, so Enter fills username and password
   await page.keyboard.press('Enter');
   await sleep(300);
   const vals = await page.evaluate(() => ({ u: (document.getElementById('u') as HTMLInputElement).value, p: (document.getElementById('p') as HTMLInputElement).value }));
@@ -163,6 +162,63 @@ for (const n of ['smallRoot', 'bigRoot'] as SiteName[]) {
   await page.focus('#u');
   ok((await look())?.rows.length === 3, 'text that was already in the field does not filter');
   await page.close();
+}
+
+// details beside the menu, grouping by host, and the button following focus
+{
+  await browser.defaultBrowserContext().overridePermissions(`chrome-extension://${id}`, ['clipboard-read', 'clipboard-write']);
+  const at = 'http://mail.multi.localhost:4101';
+  for (const [name, username, uri] of [['E2E a-chat', 'chat-user', 'http://chat.multi.localhost:4101'], ['E2E z-mail', 'mail-user', at]]) await send(ext, { t: 'saveCipher', cipher: {
+    id: null, type: 1, name, notes: '', folderId: null, organizationId: null, collectionIds: [], favorite: false, reprompt: 0, fields: [],
+    login: { username, password: `secret-${username}`, totp: '', uris: [{ uri, match: null }] },
+  } });
+  const page = await browser.newPage();
+  trackErrors(page, errors);
+  await page.setViewport({ width: 700, height: 420 });
+  await page.goto(`${at}/`);
+  const cdp = await page.createCDPSession(); await cdp.send('DOM.enable');
+  const ask = async (cls: string, fn: string) => {
+    const n = await shadowNode(cdp, cls); if (!n) return null;
+    const { object } = await cdp.send('DOM.resolveNode', { nodeId: n });
+    return (await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId!, returnByValue: true, functionDeclaration: `function(){${fn}}` })).result.value as any;
+  };
+  const trigger = () => ask('root', `return !!this.querySelector('.trigger')`);
+  await page.focus('#u'); await menuFor(page, cdp); await sleep(500);
+  const m = await ask('menu', `return {rows:[...this.querySelectorAll('.row .name')].map(e=>e.textContent),heads:[...this.querySelectorAll('.head')].map(e=>e.textContent),on:this.querySelector('[aria-selected=true] .name')?.textContent,foot:[...this.querySelectorAll('.foot-btn')].map(e=>e.textContent)}`);
+  ok(m?.rows.join() === 'E2E z-mail,E2E a-chat' && m.heads[1] === 'Elsewhere on multi.localhost' && m.on === 'E2E z-mail', 'the login for this very host comes first, highlighted, with the rest of the domain below', m);
+  ok(m?.foot.join() === 'New login,Search vault', 'the menu offers a new login and vault search', m);
+  const text = () => ask('card', `return this.textContent`);
+  const c = await text();
+  ok(c?.includes('mail-user') && !c.includes('secret-'), 'details of the highlighted login are shown, without the password', c);
+  writeFileSync(`${OUT}inline-menu-details.png`, (await page.screenshot({ clip: { x: 0, y: 0, width: 700, height: 420 }, type: 'png' })) as Uint8Array);
+  const box = (await ask('card', `const r=this.querySelector('[aria-label="Copy password"]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`)) ?? [500, 200];
+  await page.mouse.move(100, 130); await page.mouse.move(box[0], box[1], { steps: 12 }); await sleep(300);
+  ok((await text())?.includes('mail-user'), 'the details stay while the pointer moves to them', await text());
+  await page.mouse.click(box[0], box[1]); await sleep(500);
+  ok(await ask('card', `return !!this.querySelector('.done')`), 'copy shows a check mark');
+  ok(!!(await shadowNode(cdp, 'menu')), 'and the menu stays open');
+  await page.keyboard.press('ArrowDown'); await sleep(250);
+  ok((await text())?.includes('chat-user'), 'the details follow the arrow keys', await text());
+  await ext.bringToFront(); await sleep(200);
+  ok((await ext.evaluate(() => navigator.clipboard.readText())) === 'secret-mail-user', 'the right password is on the clipboard');
+  await page.bringToFront(); await page.focus('#p'); await page.focus('#u'); await sleep(500);
+  ok(await trigger(), 'the button is there while the field has focus');
+  await page.mouse.click(600, 390); await sleep(300);
+  ok(!(await trigger()) && !(await shadowNode(cdp, 'menu')), 'clicking elsewhere on the page removes the button and the menu');
+  await page.focus('#u'); await menuFor(page, cdp); await sleep(400);
+  const second = await ask('menu', `const r=this.querySelectorAll('.row')[1].getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
+  await page.mouse.move(second[0], second[1] - 3); await sleep(700); await page.mouse.click(second[0], second[1]); await sleep(900);
+  ok((await page.$eval('#p', (e) => (e as HTMLInputElement).value)) === 'secret-chat-user', 'a mouse click fills while the details are showing');
+  await page.$eval('#u', (e) => { (e as HTMLInputElement).value = ''; });
+  await page.focus('#p'); await page.focus('#u'); await menuFor(page, cdp); await sleep(400);
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  const opened = browser.waitForTarget((t) => t.url().includes('manager.html'), { timeout: 8000 });
+  await page.keyboard.press('Enter');
+  const tab = (await (await opened).page())!;
+  await tab.waitForSelector('#f-name'); await sleep(300);
+  const filled = await tab.evaluate(() => [...document.querySelectorAll('input')].map((i) => i.value));
+  ok(filled.includes(at) && filled.includes('mail.multi.localhost'), 'New login opens the full tab with the site filled in', filled);
+  await tab.close(); await page.close();
 }
 
 // no-match / locked

@@ -42,6 +42,16 @@ export function uriMatches(rule: UriRule, pageUrl: string, defaultMatch: number 
 export const anyMatches = (rules: UriRule[], pageUrl: string, defaultMatch?: number) =>
   rules.some((r) => uriMatches(r, pageUrl, defaultMatch));
 
+/** The very host and port of the page, not just its domain. "www." does not count as a difference. */
+export function sameHost(rule: UriRule, pageUrl: string): boolean {
+  const a = parse(rule.uri.trim()), b = parse(pageUrl);
+  const host = (u: URL) => u.host.replace(/^www\./, '');
+  return !!a && !!b && host(a) === host(b);
+}
+
+/** The domain shared by a site's subdomains, for display. */
+export const siteName = (pageUrl: string) => baseOf(parse(pageUrl)?.hostname ?? '');
+
 /** Same registrable domain (used to decide whether a pending save prompt belongs to the page after a redirect). */
 export function sameSite(a: string, b: string): boolean {
   const pa = parse(a), pb = parse(b);

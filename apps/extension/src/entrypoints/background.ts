@@ -1,6 +1,7 @@
 import { session } from '@/background/session';
 import { pkDecide, pkVerify, pkView, registerPasskeyListeners } from '@/background/passkeys';
 import { registerTwoFactorListeners, tfResult, tfView } from '@/background/twofactor';
+import { flushClipboard, scheduleClipboardClear } from '@/background/clipboard';
 import { handleContent, matching } from '@/background/content-api';
 import { parseCReq, type BgToContent } from '@/lib/content-protocol';
 import { loadSdk } from '@vaulty/core/sdk/wasm';
@@ -18,17 +19,6 @@ async function statusInfo(): Promise<StatusInfo> {
     account: account ? { email: account.email, serverUrl: account.serverUrl } : null,
     sync: { at: (await getLocal('syncedAt')) ?? 0, error: (await getSession('syncError')) ?? null },
   };
-}
-
-async function scheduleClipboardClear(sec: number) {
-  if (!(await chrome.offscreen.hasDocument())) {
-    await chrome.offscreen.createDocument({
-      url: 'offscreen.html',
-      reasons: [chrome.offscreen.Reason.CLIPBOARD],
-      justification: 'Clear copied passwords from the clipboard after a delay',
-    });
-  }
-  await chrome.runtime.sendMessage({ t: 'offscreenClipboardClear', sec });
 }
 
 async function handle(req: Req): Promise<unknown> {
@@ -151,11 +141,6 @@ async function openSidePanel(windowId?: number) {
 /** Content scripts cannot read extension storage, so they are told when to ask for the state again. */
 async function announce() {
   for (const t of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) if (t.id !== undefined) void toTab(t.id, { v: 'state-changed' });
-}
-
-/** A copied secret should not outlive the unlocked vault. Only clears when a timed clear is still pending. */
-async function flushClipboard() {
-  if (await chrome.offscreen.hasDocument()) await chrome.runtime.sendMessage({ t: 'offscreenClipboardFlush' }).catch(() => {});
 }
 
 function toTab(tabId: number, msg: BgToContent, frameId?: number) {

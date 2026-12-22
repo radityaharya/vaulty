@@ -21,6 +21,8 @@ export type CReq =
   | { c: 'matches'; kind: 'login' | 'otp' }
   | { c: 'fill'; id: string }
   | { c: 'totp'; id: string }
+  | { c: 'copy'; id: string; field: CopyField }
+  | { c: 'newLogin' }
   | { c: 'captured'; username: string; password: string }
   | { c: 'pending' }
   | { c: 'savePending'; name?: string }
@@ -34,7 +36,14 @@ export type CReq =
   | { c: 'pkAvailable' };
 
 export interface CState { status: Status; autofillMenu: boolean; savePrompt: boolean; theme: Settings['theme'] }
-export interface CMatch { id: string; name: string; username: string; hasTotp: boolean; reprompt: boolean }
+export type CopyField = 'username' | 'password' | 'code';
+/** What the menu shows. No secrets: `hasPassword` and `hasTotp` only say that there is one. */
+export interface CMatch {
+  id: string; name: string; username: string; hasPassword: boolean; hasTotp: boolean; reprompt: boolean;
+  /** Saved for this very host, not just another part of the same domain. */
+  exact: boolean;
+  host: string; site: string; folder: string; modified: string;
+}
 export interface CPending { mode: 'new' | 'update'; host: string; username: string; name: string; existingName: string | null }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
@@ -71,7 +80,7 @@ export function parseCReq(raw: unknown): CReq | null {
   if (!raw || typeof raw !== 'object') return null;
   const m = raw as Record<string, unknown>;
   switch (m.c) {
-    case 'state': case 'pending': case 'neverSave': case 'dismissPending': case 'generate': case 'openVault': case 'pkAvailable':
+    case 'state': case 'pending': case 'neverSave': case 'dismissPending': case 'generate': case 'openVault': case 'newLogin': case 'pkAvailable':
       return { c: m.c };
     case 'savePending':
       return m.name === undefined ? { c: 'savePending' } : text(m.name, 200) ? { c: 'savePending', name: m.name } : null;
@@ -79,6 +88,8 @@ export function parseCReq(raw: unknown): CReq | null {
       return m.kind === 'login' || m.kind === 'otp' ? { c: 'matches', kind: m.kind } : null;
     case 'fill': case 'totp':
       return isStr(m.id) && m.id.length <= 64 ? { c: m.c, id: m.id } : null;
+    case 'copy':
+      return isStr(m.id) && m.id.length <= 64 && (m.field === 'username' || m.field === 'password' || m.field === 'code') ? { c: 'copy', id: m.id, field: m.field } : null;
     case 'captured':
       return isStr(m.username) && isStr(m.password) && m.username.length <= 1000 && m.password.length > 0 && m.password.length <= 1000
         ? { c: 'captured', username: m.username, password: m.password }

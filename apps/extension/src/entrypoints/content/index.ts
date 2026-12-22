@@ -1,5 +1,5 @@
 import './overlay.css';
-import { classify, companions, fillLogin, isVisible, newPasswordFields, readSubmitted, setValue, type Kind } from './fields';
+import { allInputs, classify, deepActive, fillLogin, isVisible, newPasswordFields, readSubmitted, setValue, type Kind } from './fields';
 import { h, icon } from './dom';
 import type { BgToContent, CMatch, CPending, CReq, CState } from '@/lib/content-protocol';
 import { parseBgToContent } from '@/lib/content-protocol';
@@ -274,7 +274,7 @@ export default defineContentScript({
     }, true);
 
     document.addEventListener('keydown', (e) => {
-      if (!e.isTrusted || !menu || e.target !== anchor) return;
+      if (!e.isTrusted || !menu || e.composedPath()[0] !== anchor) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); select(selected + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); select(selected - 1); }
       else if (e.key === 'Enter' && selected >= 0) { e.preventDefault(); e.stopPropagation(); rows[selected]?.pick(); }
@@ -290,24 +290,25 @@ export default defineContentScript({
     }, true);
 
     document.addEventListener('input', (e) => {
-      if (menu && anchor && e.target === anchor && anchor.value.length > 0 && kind !== 'otp') closeMenu();
+      if (menu && anchor && e.composedPath()[0] === anchor && anchor.value.length > 0 && kind !== 'otp') closeMenu();
     }, true);
 
     // Re-open via keyboard when the field is already focused (Ctrl+Shift+L, context menu).
     function openForActive() {
-      const el = document.activeElement;
+      const el = deepActive();
       const k = classify(el);
       if (el instanceof HTMLInputElement && k) { anchor = el; kind = k; void attach(el, k, true); }
     }
 
     /** Popup "Fill": the focused field, else the first visible password field, else the first username field. */
     async function fillFromPopup(id: string) {
-      const active = document.activeElement;
-      const fields = [...document.querySelectorAll<HTMLInputElement>('input')].filter((i) => isVisible(i) && classify(i));
+      const active = deepActive();
+      const fields = allInputs().filter((i) => isVisible(i) && classify(i));
       const target = (active instanceof HTMLInputElement && classify(active) ? active : null)
         ?? fields.find((i) => i.type === 'password') ?? fields[0];
-      if (!target) throw new Error('No login fields on this page');
+      if (!target) return false;
       fillLogin(target, await call<{ username: string; password: string }>({ c: 'fill', id }));
+      return true;
     }
 
     chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
@@ -315,13 +316,13 @@ export default defineContentScript({
       const m: BgToContent | null = parseBgToContent(raw);
       if (!m) return;
       if (m.v === 'fill-login') {
-        fillFromPopup(m.id).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : 'Could not fill' }));
+        fillFromPopup(m.id).then((filled) => sendResponse(filled ? { ok: true } : { ok: false, none: true }), (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : 'Could not fill' }));
         return true;
       }
       if (m.v === 'state-changed') refreshState();
       if (m.v === 'open-menu') openForActive();
       if (m.v === 'fill-generated') {
-        const el = document.activeElement;
+        const el = deepActive();
         if (el instanceof HTMLInputElement && el.type === 'password') { anchor = el; kind = 'password'; void generate(); }
       }
     });
@@ -418,9 +419,8 @@ export default defineContentScript({
     prefersDark.addEventListener('change', () => applyTheme(theme));
 
     // Pick up fields focused before the script finished loading.
-    const active = document.activeElement;
+    const active = deepActive();
     const k = classify(active);
     if (active instanceof HTMLInputElement && k) void attach(active, k, true);
-    void companions; // re-exported helper kept for fill logic
   },
 });

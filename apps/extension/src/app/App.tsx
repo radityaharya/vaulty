@@ -41,7 +41,7 @@ declare module '@tanstack/react-router' { interface Register { router: typeof ro
 function Gate({ popup }: { popup: boolean }) {
   const status = useQuery(statusQ);
   const settings = useQuery(settingsQ);
-  useTheme(settings.data?.theme ?? 'system');
+  useTheme(settings.data?.theme);
   const twoPane = !!settings.data?.twoPane && status.data?.status === 'unlocked';
   useEffect(() => { if (popup) document.body.classList.toggle('two-pane', twoPane); }, [popup, twoPane]);
   if (status.isPending) return <div className="grid h-full place-items-center"><Loader2 className="text-muted-foreground animate-spin" /></div>;

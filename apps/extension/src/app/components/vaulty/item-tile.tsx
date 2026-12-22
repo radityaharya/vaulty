@@ -11,8 +11,6 @@ const TINTS = [
   "bg-[#FFE8C7] text-[#7A4A0A]",
   "bg-[#DDF5C4] text-[#2E5310]",
 ]
-// Login monograms vary shape as well as tint, so a list never looks like a grid of identical squares.
-const SHAPES = ["rounded-md", "rounded-full", "rounded-[10px_10px_10px_3px]"]
 
 function hash(s: string) {
   let h = 0
@@ -25,18 +23,20 @@ const SIZES = { sm: "size-7 text-xs [&_svg]:size-3.5", md: "size-9 text-[15px] [
 interface ItemTileProps {
   type: ItemType
   name: string
+  /** What picks the tint, e.g. the site: several logins for one site share a colour. */
+  seed?: string
   size?: keyof typeof SIZES
   /** Dark ink tile with lime letter: used for the item matching the current site and in detail headers. */
   emphasis?: boolean
   className?: string
 }
 
-export function ItemTile({ type, name, size = "md", emphasis, className }: ItemTileProps) {
+export function ItemTile({ type, name, seed, size = "md", emphasis, className }: ItemTileProps) {
   const base = cn("flex shrink-0 items-center justify-center font-display font-bold", SIZES[size])
-  const h = hash(name)
+  const h = hash(seed || name)
 
   if (type === "login") {
-    const look = emphasis ? "bg-tile text-brand rounded-md" : cn(TINTS[h % TINTS.length], SHAPES[h % SHAPES.length])
+    const look = emphasis ? "bg-tile text-brand rounded-md" : cn(TINTS[h % TINTS.length], "rounded-md")
     return <span aria-hidden className={cn(base, look, size === "lg" && "rounded-[15px]", className)}>{name.trim()[0]?.toUpperCase()}</span>
   }
   const map = {

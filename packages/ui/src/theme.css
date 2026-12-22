@@ -72,10 +72,12 @@
 
 /* Unlayered on purpose: Chrome injects an unlayered default style into extension pages that would beat @layer base. */
 html, body { background-color: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; line-height: 1.35; -webkit-font-smoothing: antialiased; }
-button, input, select, textarea { font-family: inherit; }
+
+@layer utilities {
+  .field-focus:focus-within { border-color: var(--foreground); box-shadow: 0 0 0 3px var(--ring-halo); }
+}
 
 @layer components {
-  .field-focus:focus-within { border-color: var(--foreground); box-shadow: 0 0 0 3px var(--ring-halo); }
   .secret { @apply font-mono tracking-wider; }
 }
 

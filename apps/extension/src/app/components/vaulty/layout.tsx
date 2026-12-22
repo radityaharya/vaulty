@@ -18,10 +18,10 @@ export function BottomNav({ active, healthIssues = 0, onNavigate }: { active: Se
     <nav aria-label="Sections" className="flex h-14 shrink-0 items-center justify-around border-t border-border">
       {NAV.map(({ id, label, icon: Icon }) => (
         <button key={id} onClick={() => onNavigate(id)} aria-current={active === id ? "page" : undefined}
-          className={cn("relative flex min-w-16 flex-col items-center gap-[3px] text-[10.5px]", active === id ? "font-semibold" : "font-medium text-muted-foreground hover:text-foreground")}>
+          className={cn("relative flex min-w-16 flex-col items-center gap-[3px] text-[11px]", active === id ? "font-semibold" : "font-medium text-muted-foreground hover:text-foreground")}>
           <Icon className="size-[18px]" strokeWidth={1.75} />{label}
           {id === "health" && healthIssues > 0 && (
-            <span className="absolute -top-0.5 right-3.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-destructive px-[3px] text-[9.5px] font-bold text-white">{healthIssues > 99 ? "99+" : healthIssues}</span>
+            <><span aria-hidden className="absolute -top-0.5 right-5 size-2 rounded-full bg-destructive ring-2 ring-background" /><span className="sr-only">{healthIssues} to fix</span></>
           )}
         </button>
       ))}
@@ -39,7 +39,7 @@ export function Rail({ active, healthIssues = 0, onNavigate, onLock }: { active:
           className={cn("relative flex size-10 items-center justify-center rounded-[11px]", active === id ? "bg-[#2E2B23] text-[#F5F3EE]" : "text-[#A9A496] hover:bg-[#2A2720]")}>
           <Icon className="size-[18px]" />
           {active === id && <span aria-hidden className="absolute -left-2 top-3 h-4 w-[3px] rounded-full bg-brand" />}
-          {id === "health" && healthIssues > 0 && <span className="absolute right-1 top-1 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-destructive text-[9.5px] font-bold text-white">{healthIssues > 99 ? "99+" : healthIssues}</span>}
+          {id === "health" && healthIssues > 0 && <span aria-hidden className="absolute right-2 top-2 size-2 rounded-full bg-destructive" />}
         </button>
       ))}
       <span className="flex-1" />

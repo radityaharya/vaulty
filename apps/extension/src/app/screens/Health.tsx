@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
@@ -34,9 +35,9 @@ function Score({ score, issues, checked }: { score: number; issues: number; chec
         </span>
       </span>
       <div>
-        <h2 className="font-display text-[17px] font-bold">{score >= 90 ? 'Looking good' : score >= 70 ? 'Pretty good' : 'Needs work'}</h2>
+        <h2 className="font-display text-[17px] font-bold">{issues === 0 ? 'Looking good' : `${issues} to fix`}</h2>
         <p className="mt-1 text-xs text-[#2E3A10]">
-          {issues === 0 ? 'No weak or reused passwords.' : `${issues} login${issues === 1 ? ' needs' : 's need'} a better password.`}
+          {issues === 0 ? 'No weak or reused passwords.' : 'Start with the ones at the top of the list.'}
           {checked ? '' : ' Breaches not checked.'}
         </p>
       </div>
@@ -69,6 +70,7 @@ function Row({ item, detail, bad, action, onClick }: { item: HealthItem; detail:
 export function Health() {
   const nav = useNavigate();
   const qc = useQueryClient();
+  const [shown, setShown] = useState(LIMIT);
   const { settings, patch } = useSettings();
   const exposedOn = !!settings?.breachCheck;
   const q = useQuery({ ...healthQ(exposedOn), enabled: !!settings });
@@ -82,7 +84,7 @@ export function Health() {
   const stats: [string, number | string, string][] = [
     ['Weak', items.filter(isWeak).length, 'text-destructive-text'],
     ['Reused', items.filter(isReused).length, 'text-foreground'],
-    ['Exposed', q.data?.checkedExposed ? items.filter(isExposed).length : '–', 'text-success'],
+    ['Exposed', q.data?.checkedExposed ? items.filter(isExposed).length : 'Off', q.data?.checkedExposed ? 'text-destructive-text' : 'text-muted-foreground'],
   ];
 
   return (
@@ -116,8 +118,8 @@ export function Health() {
               )}
               {fix.length > 0 && (
                 <Group title="Fix these first">
-                  {fix.slice(0, LIMIT).map((i) => <Row key={i.id} item={i} detail={why(i)} bad={isExposed(i) || isWeak(i)} action="Change" onClick={() => edit(i.id)} />)}
-                  {fix.length > LIMIT && <p className="p-2 text-xs text-muted-foreground">And {fix.length - LIMIT} more.</p>}
+                  {fix.slice(0, shown).map((i) => <Row key={i.id} item={i} detail={why(i)} bad={isExposed(i) || isWeak(i)} action="Change" onClick={() => edit(i.id)} />)}
+                  {fix.length > shown && <Button variant="ghost" size="sm" className="w-full" onClick={() => setShown(shown + LIMIT)}>Show {Math.min(LIMIT, fix.length - shown)} more of {fix.length - shown}</Button>}
                 </Group>
               )}
               {noTotp.length > 0 && (

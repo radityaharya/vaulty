@@ -64,6 +64,8 @@ export interface SessionSchema {
   status: 'loggedOut' | 'locked' | 'unlocked';
   /** When the vault must be locked, even if the alarm was missed during sleep. */
   lockAt: number;
+  /** When the master password was last typed correctly. */
+  verifiedAt: number;
   /** Why the last sync failed, or null when it worked. */
   syncError: string | null;
   syncedAt: number;

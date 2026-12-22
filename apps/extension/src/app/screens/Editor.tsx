@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { useBlocker, useNavigate } from '@tanstack/react-router';
 import { useForm } from '@tanstack/react-form';
 import { Eye, EyeOff, KeyRound, Loader2, Plus, Trash2, WandSparkles, X } from 'lucide-react';
 import { send, type CipherInput } from '@/lib/messages';
@@ -10,6 +10,7 @@ import { Input } from '@vaulty/ui/primitives/input';
 import { Textarea } from '@vaulty/ui/primitives/textarea';
 import { Switch } from '@vaulty/ui/primitives/switch';
 import { Skeleton } from '@vaulty/ui/primitives/skeleton';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@vaulty/ui/primitives/dialog';
 import { cn } from '@vaulty/ui/lib/utils';
 import { cipherQ, listQ } from '../lib/queries';
 import { getDraft, setDraft, type Draft } from '../lib/ui-store';
@@ -102,12 +103,18 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
         const id = await send<string>({ t: 'saveCipher', cipher: input });
         await qc.invalidateQueries();
         toast(existing ? 'Changes saved' : 'Item created');
+        leaving.current = true;
         onDone(id);
       } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     },
   });
 
+  // Any way out of a changed form asks first: Escape, the close button, or picking another item.
+  const leaving = useRef(false);
+  const blocker = useBlocker({ shouldBlockFn: () => form.state.isDirty && !leaving.current, enableBeforeUnload: false, withResolver: true });
+
   async function trash() {
+    leaving.current = true;
     try { await send({ t: 'deleteCipher', id: existing!.id, permanent: false }); await qc.invalidateQueries(); toast('Moved to trash'); void nav({ to: '/', replace: true }); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
@@ -119,12 +126,24 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
   );
 
   return (
+    <>
+    <Dialog open={blocker.status === 'blocked'} onOpenChange={(open) => { if (!open) blocker.reset?.(); }}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Discard your changes?</DialogTitle>
+          <DialogDescription>What you changed here has not been saved.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => blocker.reset?.()}>Keep editing</Button>
+          <Button type="button" variant="destructive" onClick={() => blocker.proceed?.()}>Discard</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <form onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void form.handleSubmit(); }} className="flex h-full flex-col">
       <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-3">
         <Button type="button" variant="ghost" size="icon" aria-label="Cancel" onClick={onCancel}><X /></Button>
         <h2 className="min-w-0 flex-1 truncate font-display text-base font-bold">{existing ? 'Edit' : 'New'} {typeLabel(type).toLowerCase()}</h2>
         <form.Subscribe selector={(s) => s.isDirty}>{(dirty) => dirty && <span className="text-[11.5px] text-muted-foreground">Unsaved</span>}</form.Subscribe>
-        {save}
       </header>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
@@ -267,6 +286,7 @@ function EditorForm({ type, existing, onDone, onCancel }: { type: number; existi
         {save}
       </footer>
     </form>
+    </>
   );
 }
 

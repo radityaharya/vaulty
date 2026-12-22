@@ -28,16 +28,21 @@ Open `chrome://extensions`, turn on Developer mode, choose Load unpacked and pic
 - Health: password strength, reuse and (opt-in) breach check
 - Password and passphrase generator
 - Popup (one or two panes), side panel, options page; light and dark themes
-- Locks on a timeout and when the browser goes idle
+- Locks after a time without activity, after 5 minutes away from the computer, and when the screen locks
+- Keyboard: type to search, Enter fills the matching site or opens the item, Shift+Enter always opens it, Ctrl+C copies the password, Ctrl+Shift+C the username, Escape steps back
 
-Not built: SSO, Sends, organization and collection management, passkey/Windows Hello login to the account itself.
+Not built: card and identity autofill, vault export, PIN unlock, SSO, Sends, organization and collection management, passkey/Windows Hello login to the account itself.
 
 ## Security model
 
 - The master password and decrypted data are never written to disk. The user key lives in service-worker memory or `chrome.storage.session`.
 - The encrypted sync response is cached in `storage.local` and decrypted on demand.
-- All cryptography runs in the `@bitwarden/sdk-internal` WASM. The one exception is passkey ES256 key generation and signing, which use WebCrypto.
+- All cryptography runs in the `@bitwarden/sdk-internal` WASM. The exceptions use WebCrypto: passkey ES256 key generation and signing, the login hash sent to the server, and website checksums.
 - Content scripts talk to the background only through validated messages. The page URL comes from `sender.url`, never from the page.
+- Scripts on a page cannot operate the in-page menu: it ignores scripted events, and clicks while it is hidden, covered or restyled. The menu still lives in the page (in a closed shadow root), not in an extension frame.
+- Nothing is filled into sandboxed frames or frames from another site. Logins saved for https are not filled on http pages.
+- Items marked "ask for master password" are sent to the UI without their secrets until the background has checked the password.
+- Passkeys report user verification only if the master password was typed in the last 15 minutes. Otherwise Vaulty asks for it, unless the site says it is not needed.
 - The breach check is off by default. When on, only the first 5 characters of each password's SHA-1 hash go to haveibeenpwned.com.
 
 ## Build
@@ -77,7 +82,7 @@ bun ../../scripts/test-fido2.ts  # passkey signatures verified by @simplewebauth
 cd ../.. && bun scripts/run-e2e.ts   # every browser suite, in order
 ```
 
-`run-e2e.ts` takes `--only=name,name` and `--skip=name,name`. The suites are `e2e-session`, `e2e-popup`, `e2e-vault`, `e2e-autofill`, `e2e-page-prompts`, `e2e-passkeys`, `e2e-options`, `e2e-attachments` and `e2e-twofactor`, which resets a second Vaultwarden with mock Yubico and SMTP servers (needs docker and openssl). `e2e-passkeys-web` talks to webauthn.io and is run by hand. `bun scripts/screenshots.ts` regenerates `docs/screenshots`. Set `CHROME_PATH` if Chrome is not at `/usr/bin/google-chrome`.
+`run-e2e.ts` takes `--only=name,name` and `--skip=name,name`. The suites are `e2e-session`, `e2e-popup`, `e2e-vault`, `e2e-flow` (684 items), `e2e-autofill`, `e2e-hostile` (the page is the attacker), `e2e-page-prompts`, `e2e-passkeys`, `e2e-options`, `e2e-attachments` and `e2e-twofactor`, which resets a second Vaultwarden with mock Yubico and SMTP servers (needs docker and openssl). `e2e-passkeys-web` talks to webauthn.io and is run by hand. `bun scripts/screenshots.ts` regenerates `docs/screenshots`. Set `CHROME_PATH` if Chrome is not at `/usr/bin/google-chrome`.
 
 ## Releases
 

@@ -17,7 +17,7 @@ export function TwoFactorApp() {
   const [error, setError] = useState('');
   const frame = useRef<HTMLIFrameElement>(null);
   const settings = useQuery(settingsQ);
-  useTheme(settings.data?.theme ?? 'system');
+  useTheme(settings.data?.theme);
 
   useEffect(() => { send<Req>({ t: 'tfWebauthnRequest' }).then(setReq, (e) => setError(e instanceof Error ? e.message : String(e))); }, []);
 

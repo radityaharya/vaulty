@@ -32,6 +32,13 @@ const SYNC_EVERY_MIN = 30;
 const STALE_MS = 10 * 60_000;
 /** How long one master password check opens an item that asks for it. */
 const GRANT_MS = 5 * 60_000;
+const VERIFIED_MS = 15 * 60_000;
+
+function cardHint(c: CipherView): string {
+  if (!c.card) return '';
+  const digits = c.card.number.replace(/\D/g, ''), { expMonth: m, expYear: y } = c.card;
+  return [digits.length > 8 && `•••• ${digits.slice(-4)}`, m && y && `${m.padStart(2, '0')}/${y.slice(-2)}`].filter(Boolean).join(' · ');
+}
 
 class SessionManager {
   private userKey: Uint8Array | null = null;
@@ -202,7 +209,7 @@ class SessionManager {
     this.userKey = userKey;
     this.accessToken = accessToken;
     this.accessExpiresAt = Date.now() + (expiresIn - 60) * 1000;
-    await setSession({ userKey: toB64(userKey), accessToken, accessExpiresAt: this.accessExpiresAt });
+    await setSession({ verifiedAt: Date.now(), userKey: toB64(userKey), accessToken, accessExpiresAt: this.accessExpiresAt });
     this.ring = null;
     this.view = null;
     await this.publish('unlocked');
@@ -223,7 +230,7 @@ class SessionManager {
     }
     await this.withKeys(async () => {
       this.userKey = userKey;
-      await setSession({ userKey: toB64(userKey) });
+      await setSession({ userKey: toB64(userKey), verifiedAt: Date.now() });
       this.ring = null;
       this.view = null;
       await this.publish('unlocked');
@@ -238,7 +245,7 @@ class SessionManager {
     this.wipe();
     await this.withKeys(async () => {
       this.wipe();
-      await removeSession('userKey', 'accessToken', 'accessExpiresAt', 'pending', 'lockAt', 'health');
+      await removeSession('userKey', 'accessToken', 'accessExpiresAt', 'pending', 'lockAt', 'verifiedAt', 'health');
       await chrome.alarms.clear(LOCK_ALARM);
       if (await getLocal('account')) await this.publish('locked');
     });
@@ -291,6 +298,12 @@ class SessionManager {
     if (!account || (await this.status()) !== 'unlocked') throw new Error('Vault is locked');
     try { unlockUserKey(account.encUserKey, password, account.email, account.kdf); }
     catch { throw new Error('Incorrect master password'); }
+    await setSession({ verifiedAt: Date.now() });
+  }
+
+  /** Typing the master password in the last few minutes counts as proof that the owner is here. */
+  async recentlyVerified(): Promise<boolean> {
+    return Date.now() - ((await getSession('verifiedAt')) ?? 0) < VERIFIED_MS;
   }
 
   openItem(id: string) { this.grants.set(id, Date.now() + GRANT_MS); }
@@ -461,7 +474,7 @@ class SessionManager {
     const hostOf = (u: string) => { try { return new URL(u.includes('://') ? u : `https://${u}`).hostname; } catch { return ''; } };
     return {
       items: v.ciphers.map((c) => ({
-        id: c.id, type: c.type, name: c.name, username: c.login?.username ?? '',
+        id: c.id, type: c.type, name: c.name, username: c.login?.username ?? '', hint: c.reprompt === 1 ? '' : cardHint(c),
         hosts: (c.login?.uris ?? []).map((u) => hostOf(u.uri)).filter(Boolean),
         folderId: c.folderId, organizationId: c.organizationId, collectionIds: c.collectionIds,
         favorite: c.favorite, deleted: !!c.deletedDate, hasTotp: !!c.login?.totp, revised: c.revisionDate,

@@ -10,7 +10,7 @@ import { SettingsPanel } from '@/app/components/SettingsPanel';
 
 function Body() {
   const { settings } = useSettings();
-  useTheme(settings?.theme ?? 'system');
+  useTheme(settings?.theme);
   useEffect(() => startLiveSync(), []);
   return (
     <main className="animate-in-fast mx-auto flex max-w-[520px] flex-col gap-5 px-5 py-8">

@@ -33,6 +33,8 @@ const pages: Record<string, string> = {
     setTimeout(()=>{document.querySelector('vaulty-overlay')?.style.setProperty('opacity','0','important')},1200)</script>`,
   '/covered': `<!doctype html><style>#f{position:absolute;left:100px;top:100px}</style>${FORM}<div id=c popover=manual style="position:fixed;inset:auto;left:90px;top:130px;width:320px;height:200px;margin:0;background:#fff;pointer-events:none">Accept cookies</div><script>
     setTimeout(()=>{document.getElementById('c').showPopover()},2500)</script>`,
+  '/samesite': '<!doctype html><iframe src="http://plain.localhost:4501/form"></iframe>',
+  '/shadow': `<!doctype html><div id=h></div><script>document.getElementById('h').attachShadow({mode:'open'}).innerHTML='<input id=u autocomplete=username><input id=p type=password>'</script>`,
   '/overwrite': `<!doctype html><form id=f action="/form"><input id=u value=carol autocomplete=username><input id=p type=password value=attacker-chosen></form><script>
     setTimeout(()=>{document.getElementById('f').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))},1200)</script>`,
 };
@@ -62,6 +64,13 @@ ok(got?.u === '', 'scripted focus and keys get no one-time code', got); await p.
 const pickFirst = async (page: any) => { await sleep(1500); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(1200); };
 p = await visit(`${PLAIN}/form`, 800); await p.focus('#u'); await pickFirst(p);
 got = await values(p); ok(got.u === 'carol' && got.p === 'S3cret-plain', 'control: a real user can still fill', got); await p.close();
+p = await visit(`${PLAIN}/shadow`, 800);
+await p.evaluate(() => (document.getElementById('h')!.shadowRoot!.getElementById('u') as HTMLElement).focus()); await pickFirst(p);
+got = await p.evaluate(() => (document.getElementById('h')!.shadowRoot!.getElementById('p') as HTMLInputElement).value);
+ok(got === 'S3cret-plain', 'control: fields inside an open shadow root are filled', got); await p.close();
+p = await visit(`${PLAIN}/samesite`, 1000);
+const viaPopup = await rpc({ t: 'fillTab', id: (await byName('Plain')).id }); await sleep(300);
+got = await values(p.frames()[1]!); ok(viaPopup.ok && got.p === 'S3cret-plain', 'control: popup Fill reaches a login form in a same-site frame', { viaPopup, got }); await p.close();
 p = await visit('http://evil.corp.localhost:4501/form', 800); await p.focus('#u'); await pickFirst(p);
 got = await values(p); ok(got.p === '', 'an https login is not filled into an http page', got); await p.close();
 for (const [path, host, label] of [['/sandbox', PLAIN, 'a sandboxed frame'], ['/frame', 'http://unrelated.localhost:4501', 'a frame inside another site']] as const) {

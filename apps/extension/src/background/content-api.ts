@@ -91,11 +91,13 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
     case 'captured': {
       if (!settings.savePrompt || tabId === undefined || foreignFrame(sender) || (await session.status()) !== 'unlocked') return null;
       if ((await getLocal('neverSave'))?.includes(new URL(url).hostname)) return null;
-      const same = (await matching(url)).filter((c) => c.login!.username === req.username);
+      const here = await matching(url);
+      // On a password-only step the username was typed on an earlier page, so a single saved login is taken to be the one.
+      const same = req.username ? here.filter((c) => c.login!.username === req.username) : here.some((c) => c.login!.password === req.password) || here.length === 1 ? here : [];
       if (same.some((c) => c.login!.password === req.password)) return null; // already saved
       const existing = same[0] ?? null;
       await setSession({ pending: {
-        tabId, url, username: req.username, password: req.password,
+        tabId, url, username: req.username || (existing?.login!.username ?? ''), password: req.password,
         mode: existing ? 'update' : 'new', existingId: existing?.id ?? null, existingName: existing?.name ?? null, at: Date.now(),
       } });
       return null;
@@ -127,7 +129,7 @@ export async function handleContent(req: CReq, sender: chrome.runtime.MessageSen
     case 'pkAbort': pkAbort(req.id, sender); return null;
     case 'openVault':
       try { await chrome.action.openPopup(); }
-      catch { await chrome.windows.create({ url: chrome.runtime.getURL('popup.html'), type: 'popup', width: 740, height: 600 }); }
+      catch { await chrome.windows.create({ url: chrome.runtime.getURL('popup.html'), type: 'popup', width: 416, height: 640 }); }
       return null;
   }
 }

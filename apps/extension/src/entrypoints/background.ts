@@ -94,7 +94,19 @@ async function handle(req: Req): Promise<unknown> {
     case 'fillTab': {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (tab?.id === undefined) throw new Error('No page to fill');
-      const r = (await chrome.tabs.sendMessage(tab.id, { v: 'fill-login', id: req.id }, { frameId: 0 }).catch(() => null)) as { ok: boolean; error?: string } | null;
+      // The page itself first, then its frames. A frame from another site is refused by the 'fill' request.
+      type Filled = { ok: boolean; none?: boolean; error?: string } | null;
+      const ask = (frameId: number) => chrome.tabs.sendMessage(tab.id!, { v: 'fill-login', id: req.id }, { frameId }).catch(() => null) as Promise<Filled>;
+      let r = await ask(0);
+      if (r?.none) {
+        const frames = (await chrome.webNavigation.getAllFrames({ tabId: tab.id })) ?? [];
+        for (const f of frames.filter((x) => x.frameId !== 0 && /^https?:/.test(x.url))) {
+          const next = await ask(f.frameId);
+          if (next && !next.none) r = next;
+          if (next?.ok) break;
+        }
+      }
+      if (r?.none) throw new Error('No login fields on this page');
       if (!r) throw new Error('Vaulty cannot fill this page');
       if (!r.ok) throw new Error(r.error ?? 'Could not fill');
       return null;

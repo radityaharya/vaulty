@@ -34,7 +34,7 @@
   --border: #E2DED4;              /* decorative dividers only */
   --input: #8F897B;               /* control borders · 3.1:1 (WCAG 1.4.11) */
   --ring: #16140F;                /* 2px focus ring; pair with lime halo */
-  --ring-halo: color-mix(in srgb, #C9F25D 60%, transparent);
+  --ring-halo: color-mix(in srgb, #C9F25D 55%, transparent);
 
   color-scheme: light;
   --shadow-float: 0 18px 40px -12px rgb(22 20 15 / 0.28), 0 2px 6px rgb(22 20 15 / 0.08);
@@ -72,7 +72,7 @@
   --border: #2E2B25;
   --input: #6B665A;               /* 3.0:1 on cards */
   --ring: #C9F25D;
-  --ring-halo: color-mix(in srgb, #C9F25D 45%, transparent);
+  --ring-halo: color-mix(in srgb, #C9F25D 35%, transparent);
 
   color-scheme: dark;
   --shadow-float: 0 18px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px #2E2B25;

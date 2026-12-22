@@ -15,10 +15,8 @@ type Decision = { action: 'approve' | 'cancel' | 'fallback'; cipherId: string | 
 interface Active {
   req: string; pageKey: string; kind: 'create' | 'get'; origin: string; url: string; rpId: string;
   rpName: string; userName: string; windowId: number | null;
-  /** The site insists on user verification, so the master password is asked for. */
+  /** The site wants user verification. "preferred" counts too: many sites say that and then refuse a sign-in without it. */
   mustVerify: boolean; verified: boolean;
-  /** Opened on a locked vault: unlocking it means typing the master password, which counts as verification. */
-  wasLocked: boolean;
   settle: (d: Decision) => void; timer: ReturnType<typeof setTimeout>;
 }
 const active = new Map<string, Active>();
@@ -53,13 +51,12 @@ const loginsWithPasskeys = async (rpId: string): Promise<{ c: CipherView; f: Fid
 /** Tabs whose last request was turned down, so a page cannot reopen the window in a loop. */
 const refused = new Map<number, number>();
 
-async function open(a: Omit<Active, 'settle' | 'timer' | 'windowId' | 'verified' | 'wasLocked'>): Promise<Decision & { verified: boolean }> {
+async function open(a: Omit<Active, 'settle' | 'timer' | 'windowId' | 'verified'>): Promise<Decision & { verified: boolean }> {
   const tabId = Number(a.pageKey.split(':')[0]);
   if ([...active.values()].some((x) => x.pageKey.startsWith(`${tabId}:`))) throw notAllowed('Another passkey request is already open.');
   if (Date.now() - (refused.get(tabId) ?? 0) < 3000) throw notAllowed();
-  const wasLocked = (await session.status()) === 'locked';
   return new Promise((resolve) => {
-    const rec: Active = { ...a, windowId: null, verified: false, wasLocked, settle: () => {}, timer: setTimeout(() => rec.settle({ action: 'cancel', cipherId: null, credentialId: null }), TIMEOUT_MS) };
+    const rec: Active = { ...a, windowId: null, verified: false, settle: () => {}, timer: setTimeout(() => rec.settle({ action: 'cancel', cipherId: null, credentialId: null }), TIMEOUT_MS) };
     rec.settle = (d) => {
       clearTimeout(rec.timer);
       active.delete(rec.req);
@@ -91,7 +88,7 @@ export async function pkCreate(o: PkCreateOpts, sender: chrome.runtime.MessageSe
 
   const key = pageKey(sender, o.id);
   const req = crypto.randomUUID();
-  const d = await open({ req, pageKey: key, kind: 'create', origin: u.origin, url: sender.url!, rpId, rpName: o.rpName, userName: o.user.name, mustVerify: o.userVerification === 'required' });
+  const d = await open({ req, pageKey: key, kind: 'create', origin: u.origin, url: sender.url!, rpId, rpName: o.rpName, userName: o.user.name, mustVerify: o.userVerification !== 'discouraged' });
   if (d.action === 'fallback') throw new Error(FALLBACK);
   if (d.action !== 'approve') throw notAllowed();
 
@@ -118,7 +115,7 @@ export async function pkGet(o: PkGetOpts, sender: chrome.runtime.MessageSender):
   }
 
   const req = crypto.randomUUID();
-  const d = await open({ req, pageKey: pageKey(sender, o.id), kind: 'get', origin: u.origin, url: sender.url!, rpId, rpName: rpId, userName: '', mustVerify: o.userVerification === 'required' });
+  const d = await open({ req, pageKey: pageKey(sender, o.id), kind: 'get', origin: u.origin, url: sender.url!, rpId, rpName: rpId, userName: '', mustVerify: o.userVerification !== 'discouraged' });
   if (d.action === 'fallback') throw new Error(FALLBACK);
   if (d.action !== 'approve' || !d.cipherId || !d.credentialId) throw notAllowed();
 
@@ -138,7 +135,7 @@ export async function pkView(reqId: string): Promise<PkView> {
   const a = active.get(reqId);
   if (!a) throw new Error('This request has expired');
   const status = await session.status();
-  if (a.wasLocked && status === 'unlocked') a.verified = true;
+  if (status === 'unlocked' && (await session.recentlyVerified())) a.verified = true;
   const base = { kind: a.kind, status, origin: a.origin, rpId: a.rpId, rpName: a.rpName, userName: a.userName, mustVerify: a.mustVerify && !a.verified };
   if (status !== 'unlocked') return { ...base, choices: [] };
   const choices: PkChoice[] = [];

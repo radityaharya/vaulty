@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -16,7 +16,7 @@ import {
 } from '@vaulty/ui/primitives/dropdown-menu';
 import { cn } from '@vaulty/ui/lib/utils';
 import { cachedHealthQ, listQ, siteQ, statusQ } from '../lib/queries';
-import { setScope, setSort, useScope, useSort, type Sort } from '../lib/ui-store';
+import { getPlace, setPlace, setScope, setSort, useScope, useSort, type Sort } from '../lib/ui-store';
 import { TYPE_SCOPES, applyScope, makeSearch, scopeLabel, type Scope } from '../lib/search';
 import { typeLabel } from '../lib/format';
 import { useWide } from '../lib/use-wide';
@@ -112,26 +112,30 @@ function SyncStatus({ onSync }: { onSync: () => Promise<void> }) {
   );
 }
 
-function Chips() {
+const Chips = memo(function Chips() {
   const scope = useScope();
   const { data } = useQuery(listQ);
   const items = data?.items ?? [];
-  const chips: [Scope, string][] = [
+  const folders = data?.folders ?? [];
+  // Folders live in the menu above; only a few of them, or the open one, fit here as well.
+  const near = folders.length <= 3 ? folders : folders.filter((f) => scope === `folder:${f.id}`);
+  const all: [Scope, string][] = [
     ['all', 'All'], ['favorites', 'Favorites'], ['type:1', 'Logins'], ['type:3', 'Cards'], ['type:2', 'Notes'], ['type:4', 'Identities'],
-    ...(data?.folders ?? []).map((f): [Scope, string] => [`folder:${f.id}`, f.name]),
+    ...near.map((f): [Scope, string] => [`folder:${f.id}`, f.name]),
   ];
+  const chips = all.map(([id, label]) => ({ id, label, n: applyScope(items, id).length })).filter((c) => c.id === 'all' || c.id === scope || c.n > 0);
   return (
     <div role="group" aria-label="Filters" className="flex shrink-0 gap-1.5 overflow-x-auto px-3.5 py-1 [scrollbar-width:none]">
-      {chips.filter(([id]) => id === 'all' || id === scope || applyScope(items, id).length > 0).map(([id, label]) => (
+      {chips.map(({ id, label, n }) => (
         <button key={id} type="button" aria-pressed={scope === id} onClick={() => setScope(id)}
           className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium',
             scope === id ? 'border-primary bg-primary font-semibold text-primary-foreground' : 'border-input hover:bg-accent')}>
-          {label}{id === 'all' && <span className={cn('text-[11px] tabular-nums', scope === id ? 'text-brand-on-primary' : 'text-muted-foreground')}>{applyScope(items, 'all').length}</span>}
+          {label}{id === 'all' && <span className={cn('text-[11px] tabular-nums', scope === id ? 'text-brand-on-primary' : 'text-muted-foreground')}>{n}</span>}
         </button>
       ))}
     </div>
   );
-}
+});
 
 function SiteCard({ item, host, matches, onOpen }: { item: ListItem; host: string; matches: number; onOpen: () => void }) {
   const copy = useCopy();
@@ -148,20 +152,65 @@ function SiteCard({ item, host, matches, onOpen }: { item: ListItem; host: strin
   );
 }
 
-function RowActions({ item }: { item: ListItem }) {
-  const copy = useCopy();
-  if (item.type !== 1 || item.deleted || item.reprompt) return null;
-  const btn = 'inline-flex size-7 items-center justify-center rounded-[8px] hover:bg-foreground/10';
-  const run = (e: React.MouseEvent, what: 'username' | 'password') => {
-    e.stopPropagation();
-    void send<CipherView>({ t: 'cipher', id: item.id }).then((c) => copy(c.login?.[what] ?? '', what === 'username' ? 'Username' : 'Password'));
-  };
+const btn = 'inline-flex size-7 items-center justify-center rounded-[8px] hover:bg-foreground/10';
+type Risk = 'exposed' | 'weak' | 'reused' | null;
+type CopyWhat = (item: ListItem, what: 'username' | 'password') => void;
+
+/** Memoised with plain props: while scrolling, only rows that come into view are rendered. */
+const Row = memo(function Row({ item, top, selected, risk, onOpen, onCopy }: { item: ListItem; top: number; selected: boolean; risk: Risk; onOpen: (id: string) => void; onCopy: CopyWhat }) {
+  const [hover, setHover] = useState(false);
+  const canCopy = item.type === 1 && !item.deleted && !item.reprompt;
+  const copy = (e: React.MouseEvent, what: 'username' | 'password') => { e.stopPropagation(); onCopy(item, what); };
   return (
-    <>
-      {item.username && <button type="button" className={btn} aria-label={`Copy username of ${item.name}`} title="Copy username" onClick={(e) => run(e, 'username')}><User className="size-3.5" /></button>}
-      <button type="button" className={btn} aria-label={`Copy password of ${item.name}`} title="Copy password" onClick={(e) => run(e, 'password')}><Copy className="size-3.5" /></button>
-    </>
+    <VaultRow id={`row-${item.id}`} role="option" aria-selected={selected} tabIndex={-1}
+      className="absolute inset-x-0 top-0" style={{ height: ROW, transform: `translateY(${top}px)` }}
+      tile={<ItemIcon type={item.type} name={item.name} seed={item.hosts[0]?.split('.').slice(-2).join('.')} />}
+      title={<>{item.name}{item.favorite && <Star className="mb-0.5 ml-1 inline size-3 fill-current text-[#D99A1B]" aria-label="Favorite" />}</>}
+      subtitle={item.username || item.hint || item.hosts[0] || (item.type === 2 ? 'Secure note' : typeLabel(item.type))}
+      actions={hover && canCopy && (
+        <>
+          {item.username && <button type="button" tabIndex={-1} className={btn} aria-label={`Copy username of ${item.name}`} title="Copy username" onClick={(e) => copy(e, 'username')}><User className="size-3.5" /></button>}
+          <button type="button" tabIndex={-1} className={btn} aria-label={`Copy password of ${item.name}`} title="Copy password" onClick={(e) => copy(e, 'password')}><Copy className="size-3.5" /></button>
+        </>
+      )}
+      badge={risk === 'exposed' ? <Badge variant="danger">Exposed</Badge> : risk === 'weak' ? <Badge variant="weak">Weak</Badge> : risk === 'reused' ? <Badge variant="muted">Reused</Badge> : null}
+      onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onClick={() => onOpen(item.id)} />
   );
+});
+
+interface ListHandle { show: (index: number) => void; top: () => void }
+
+/** Owns the virtualizer, so scrolling re-renders this list and nothing around it. */
+const Rows = memo(function Rows({ rows, active, risks, onOpen, onCopy, handle, children }: {
+  rows: ListItem[]; active: number; risks: Map<string, Risk>; onOpen: (id: string) => void; onCopy: CopyWhat; handle: React.RefObject<ListHandle | null>; children?: React.ReactNode;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [start] = useState(() => getPlace().scroll);
+  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 6, initialOffset: start, getItemKey: (i) => rows[i]!.id });
+  useImperativeHandle(handle, () => ({ show: (i) => virt.scrollToIndex(i), top: () => scroller.current?.scrollTo({ top: 0 }) }), [virt]);
+  useLayoutEffect(() => { if (start) scroller.current?.scrollTo({ top: start }); }, [start]);
+  // A layout effect, because its cleanup runs while the list is still in the page.
+  useLayoutEffect(() => { const el = scroller.current; return () => setPlace({ scroll: el?.scrollTop ?? 0 }); }, []);
+  return (
+    <div ref={scroller} id="vault-list" role="listbox" aria-label="Vault items" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1 [contain:strict]">
+      {children}
+      {rows.length > 0 && (
+        <div style={{ height: virt.getTotalSize(), position: 'relative' }}>
+          {virt.getVirtualItems().map((v) => {
+            const it = rows[v.index]!;
+            return <Row key={it.id} item={it} top={v.start} selected={v.index === active} risk={risks.get(it.id) ?? null} onOpen={onOpen} onCopy={onCopy} />;
+          })}
+        </div>
+      )}
+    </div>
+  );
+});
+
+/** A callback that keeps its identity but always runs the latest version. */
+function useStable<A extends unknown[]>(fn: (...a: A) => void) {
+  const ref = useRef(fn);
+  useLayoutEffect(() => { ref.current = fn; });
+  return useCallback((...a: A) => ref.current(...a), []);
 }
 
 export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'view' | 'edit' | 'new'; newType?: number }) {
@@ -172,30 +221,36 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
   const { data, isPending, isError, error } = useQuery(listQ);
   const site = useQuery(siteQ);
   const health = useQuery(cachedHealthQ);
-  const [raw, setRaw] = useState('');
+  const [raw, setRaw] = useState(() => getPlace().query);
   const [query] = useDebouncedValue(raw, { wait: 90 });
   const scope = useScope();
   const sort = useSort();
-  const [narrowActive, setNarrowActive] = useState(0);
-  const [keyboard, setKeyboard] = useState(false);
+  const [narrowActive, setNarrowActive] = useState(() => getPlace().active);
+  const [keyboard, setKeyboard] = useState(() => getPlace().active > 0);
   const [folderDlg, setFolderDlg] = useState<null | { id: string | null; name: string }>(null);
   const [newOpen, setNewOpen] = useState(false);
   const editing = mode !== 'view';
   const input = useRef<HTMLInputElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const list = useRef<ListHandle>(null);
+  const copy = useCopy();
 
   const scoped = useMemo(() => applyScope(data?.items ?? [], scope), [data, scope]);
   const search = useMemo(() => makeSearch(scoped, sort), [scoped, sort]);
   const rows = useMemo(() => search(query), [search, query]);
-  const risk = useMemo(() => new Map((health.data?.items ?? []).map((i) => [i.id, i])), [health.data]);
+  const risks = useMemo(() => new Map((health.data?.items ?? []).map((i): [string, Risk] => [i.id, isExposed(i) ? 'exposed' : isWeak(i) ? 'weak' : isReused(i) ? 'reused' : null])), [health.data]);
   const matches = useMemo(() => (site.data?.ids ?? []).flatMap((x) => data?.items.find((i) => i.id === x) ?? []), [site.data, data]);
 
   // Wide: the open item is the selection (falls back to the first row). Narrow: a local highlight.
-  const detailId = wide ? (editing ? id : rows.some((r) => r.id === id) ? id : rows[0]?.id) : id;
-  const active = wide ? Math.max(0, rows.findIndex((r) => r.id === (id ?? detailId))) : Math.min(narrowActive, Math.max(0, rows.length - 1));
+  const detailId = wide ? (editing ? id : id && data?.items.some((r) => r.id === id) ? id : (!query && scope === 'all' && matches[0]?.id) || rows[0]?.id) : id;
+  const active = wide ? rows.findIndex((r) => r.id === (id ?? detailId)) : Math.min(narrowActive, Math.max(0, rows.length - 1));
 
-  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 12 });
-  useEffect(() => { setNarrowActive(0); scroller.current?.scrollTo({ top: 0 }); }, [query, scope, sort]);
+  const highlighted = keyboard || !!raw;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    setNarrowActive(0); setKeyboard(false); list.current?.top();
+  }, [query, scope, sort]);
+  useEffect(() => setPlace({ query: raw, active: keyboard ? narrowActive : 0 }), [raw, keyboard, narrowActive]);
 
   useEffect(() => {
     const onFolder = (e: Event) => {
@@ -210,33 +265,51 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
   const openItem = (itemId: string, replace = false) => void nav({ to: '/item/$id', params: { id: itemId }, replace });
   const move = (next: number) => {
     const n = Math.max(0, Math.min(next, rows.length - 1));
-    virt.scrollToIndex(n);
+    list.current?.show(n);
     setKeyboard(true);
     if (!wide) setNarrowActive(n);
     else if (rows[n]) openItem(rows[n].id, true);
   };
   useHotkey('/', (e) => { e.preventDefault(); input.current?.focus(); });
 
+  const copySecret = (item: ListItem, what: 'username' | 'password') => {
+    void send<CipherView>({ t: 'cipher', id: item.id }).then((c) => {
+      const value = c.login?.[what];
+      if (c.needsPassword && what === 'password') openItem(item.id);
+      else if (value) void copy(value, what === 'username' ? 'Username' : 'Password');
+      else toast(`No ${what} saved`);
+    }).catch((e: Error) => toast(e.message));
+  };
+  const onOpen = useStable((itemId: string) => {
+    const i = rows.findIndex((r) => r.id === itemId);
+    if (!wide && i >= 0) { setNarrowActive(i); setPlace({ active: i }); }
+    openItem(itemId, wide);
+  });
+  const onCopy = useStable(copySecret);
+
+  const siteIds = new Set(matches.map((m) => m.id));
+  /** What Enter and the copy keys act on: the highlighted row, or the matching login while nothing is highlighted. */
+  const target = wide ? data?.items.find((i) => i.id === detailId) : highlighted ? rows[active] : (scope === 'all' ? matches[0] : undefined) ?? rows[active];
+
   function onKey(e: React.KeyboardEvent) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); move(active + 1); }
+    if (e.nativeEvent.isComposing || document.querySelector('[role=dialog], [role=menu]')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(!wide && !highlighted ? 0 : active + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(active - 1); }
-    else if (e.key === 'Enter' && !wide && e.target === input.current) { e.preventDefault(); const r = rows[active]; if (r) openItem(r.id); }
-    else if (e.key === 'Escape' && raw) { e.preventDefault(); setRaw(''); }
+    else if (e.key === 'Enter' && e.target === input.current && target) {
+      e.preventDefault();
+      if (siteIds.has(target.id) && !target.reprompt && !e.shiftKey) void fillOnSite(target.id);
+      else if (!wide) onOpen(target.id);
+    } else if (mod && e.key.toLowerCase() === 'c' && target?.type === 1 && !getSelection()?.toString() && input.current?.selectionStart === input.current?.selectionEnd) {
+      e.preventDefault();
+      copySecret(target, e.shiftKey ? 'username' : 'password');
+    } else if (e.key === 'Escape' && raw) { e.preventDefault(); setRaw(''); }
   }
 
   async function sync() {
     try { await send({ t: 'sync' }); await qc.invalidateQueries(); toast('Vault synced'); }
     catch (e) { toast(e instanceof Error ? e.message : 'Sync failed'); }
   }
-
-  const badge = (itemId: string) => {
-    const r = risk.get(itemId);
-    if (!r) return null;
-    if (isExposed(r)) return <Badge variant="danger">Exposed</Badge>;
-    if (isWeak(r)) return <Badge variant="weak">Weak</Badge>;
-    if (isReused(r)) return <Badge variant="muted">Reused</Badge>;
-    return null;
-  };
 
   const newSheet = <NewItemSheet open={newOpen} onOpenChange={setNewOpen} onNewFolder={() => setFolderDlg({ id: null, name: '' })} />;
   const folderDialog = <FolderDialog state={folderDlg} onClose={() => setFolderDlg(null)} onDeleted={() => setScope('all')} />;
@@ -262,7 +335,7 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
             <span className="flex-1" />
             {!wide && (
               <>
-                {settings && <Button variant="ghost" size="icon" aria-label="Use two panes" title="Two panes" onClick={() => void patch({ twoPane: true })}><PanelLeft /></Button>}
+                {settings && location.pathname.includes('popup') && <Button variant="ghost" size="icon" aria-label="Use two panes" title="Two panes" onClick={() => void patch({ twoPane: true })}><PanelLeft /></Button>}
                 <Button variant="ghost" size="icon" aria-label="Lock vault" title="Lock" onClick={() => void send({ t: 'lock' })}><Lock /></Button>
               </>
             )}
@@ -272,23 +345,24 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
             <div className="field-focus flex h-10 items-center gap-2 rounded-lg border border-input bg-card pl-3 pr-2">
               <Search className="size-3.5 shrink-0 text-muted-foreground" />
               <input ref={input} autoFocus value={raw} onChange={(e) => setRaw(e.target.value)} placeholder={data ? `Search ${scoped.length} item${scoped.length === 1 ? '' : 's'}` : 'Search'}
-                aria-label="Search vault" role="combobox" aria-expanded aria-controls="vault-list" className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] outline-none" />
-              {!raw && <kbd className="rounded-xs border border-border px-1.5 font-mono text-[11px] text-muted-foreground">/</kbd>}
+                aria-label="Search vault" role="combobox" aria-expanded aria-controls="vault-list" aria-activedescendant={highlighted && rows[active] ? `row-${rows[active].id}` : undefined} className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] outline-none" />
+              {!raw && <kbd aria-hidden className="rounded-xs border border-border px-1.5 font-mono text-[11px] text-muted-foreground [.field-focus:focus-within_&]:hidden">/</kbd>}
             </div>
           </div>
           {!raw && matches[0] && scope === 'all' && (wide
             ? <p className="px-4 pb-1 pt-2 text-[11.5px] font-semibold text-muted-foreground">On {site.data!.host}</p>
             : <SiteCard item={matches[0]} host={site.data!.host} matches={matches.length} onOpen={() => openItem(matches[0]!.id)} />)}
-          {wide && !raw && scope === 'all' && matches.length > 0 && (
-            <div className="px-2 pb-1">
-              {matches.slice(0, 3).map((m) => (
+          {!raw && scope === 'all' && matches.length > (wide ? 0 : 1) && (
+            <div className="max-h-[156px] shrink-0 overflow-y-auto px-2 pb-1">
+              {matches.slice(wide ? 0 : 1).map((m) => (
                 <VaultRow key={m.id} data-testid="site-row" style={{ height: ROW }} tile={<ItemIcon type={m.type} name={m.name} emphasis />} title={m.name} subtitle={m.username}
-                  selected={m.id === detailId} onClick={() => openItem(m.id, true)} />
+                  actions={!wide && !m.reprompt && <Button size="sm" variant="outline" aria-label={`Fill ${m.name}, ${m.username}`} onClick={(e) => { e.stopPropagation(); void fillOnSite(m.id); }}>Fill</Button>}
+                  selected={wide && m.id === detailId} onClick={() => openItem(m.id, wide)} />
               ))}
             </div>
           )}
           <Chips />
-          <div ref={scroller} id="vault-list" role="listbox" aria-label="Vault items" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1 [contain:strict]">
+          <Rows rows={rows} active={wide || highlighted ? active : -1} risks={risks} onOpen={onOpen} onCopy={onCopy} handle={list}>
             {isPending && Array.from({ length: 7 }, (_, i) => (
               <div key={i} className="flex items-center gap-[11px] px-2" style={{ height: ROW }}>
                 <Skeleton className="size-9 rounded-md" />
@@ -303,25 +377,7 @@ export function Vault({ id, mode = 'view', newType }: { id?: string; mode?: 'vie
                 <p className="text-xs">{query ? `Nothing found for "${query}".` : 'Items you save will show up here.'}</p>
               </div>
             )}
-            {rows.length > 0 && (
-              <div style={{ height: virt.getTotalSize(), position: 'relative' }}>
-                {virt.getVirtualItems().map((v) => {
-                  const it = rows[v.index]!;
-                  const sel = v.index === active;
-                  return (
-                    <VaultRow key={it.id} id={`row-${it.id}`} role="option" aria-selected={sel} tabIndex={-1}
-                      className="absolute inset-x-0 top-0" style={{ height: v.size, transform: `translateY(${v.start}px)` }}
-                      tile={<ItemIcon type={it.type} name={it.name} />}
-                      title={<>{it.name}{it.favorite && <Star className="mb-0.5 ml-1 inline size-3 fill-current text-[#D99A1B]" aria-label="Favorite" />}</>}
-                      subtitle={it.username || it.hosts[0] || typeLabel(it.type)}
-                      actions={<RowActions item={it} />} badge={badge(it.id)}
-                      selected={sel && (wide || !!raw || keyboard)}
-                      onClick={() => openItem(it.id, wide)} onPointerDown={() => setKeyboard(false)} />
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          </Rows>
         </section>
         {wide && (
           <section aria-label="Item details" className="relative min-h-0 min-w-0 flex-1 bg-panel">

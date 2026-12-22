@@ -14,6 +14,21 @@ export function isVisible(el: HTMLElement): boolean {
   return opacity >= 0.2;
 }
 
+/** The form, or the document or shadow root the field lives in. */
+export const scopeOf = (el: HTMLInputElement): ParentNode => el.form ?? (el.getRootNode() as Document | ShadowRoot);
+
+/** Every input on the page, including those inside open shadow roots. */
+export function allInputs(root: ParentNode = document): HTMLInputElement[] {
+  return [...root.querySelectorAll('*')].flatMap((e) => (e instanceof HTMLInputElement ? [e] : e.shadowRoot ? allInputs(e.shadowRoot) : []));
+}
+
+/** The focused element, looking through open shadow roots. */
+export function deepActive(): Element | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
 export function classify(el: Element | null): Kind | null {
   if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly) return null;
   if (el.type === 'password') return 'password';
@@ -21,14 +36,14 @@ export function classify(el: Element | null): Kind | null {
   const hay = [el.name, el.id, el.placeholder, el.getAttribute('aria-label') ?? ''].join(' ');
   const ac = el.autocomplete;
   if (ac === 'one-time-code' || OTP_RE.test(hay)) return 'otp';
-  const scope: ParentNode = el.form ?? document;
+  const scope: ParentNode = scopeOf(el);
   if (ac === 'username' || ac === 'email' || el.type === 'email' || USER_RE.test(hay) || scope.querySelector('input[type=password]')) return 'username';
   return null;
 }
 
 /** The password field and the username field that belong with `anchor` (same form, or the whole document). */
 export function companions(anchor: HTMLInputElement): { username: HTMLInputElement | null; password: HTMLInputElement | null } {
-  const scope: ParentNode = anchor.form ?? document;
+  const scope: ParentNode = scopeOf(anchor);
   const inputs = [...scope.querySelectorAll<HTMLInputElement>('input')].filter(isVisible);
   const password = anchor.type === 'password' ? anchor : inputs.find((i) => i.type === 'password') ?? null;
   const stop = password ? inputs.indexOf(password) : inputs.length;
@@ -56,7 +71,7 @@ export function fillLogin(anchor: HTMLInputElement, creds: { username: string; p
 
 /** Password fields to fill with a generated password: the focused one plus a confirm field in the same form. */
 export function newPasswordFields(anchor: HTMLInputElement): HTMLInputElement[] {
-  const scope: ParentNode = anchor.form ?? document;
+  const scope: ParentNode = scopeOf(anchor);
   const all = [...scope.querySelectorAll<HTMLInputElement>('input[type=password]')].filter(isVisible);
   const i = all.indexOf(anchor);
   return i < 0 ? [anchor] : all.slice(i, i + 2);

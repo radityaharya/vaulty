@@ -81,6 +81,8 @@ export interface ListItem {
   type: number;
   name: string;
   username: string;
+  /** Safe second line for cards: last four digits and expiry. Empty when the item asks for the master password. */
+  hint: string;
   hosts: string[];
   folderId: string | null;
   organizationId: string | null;

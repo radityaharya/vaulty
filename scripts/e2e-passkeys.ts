@@ -179,7 +179,7 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
   const res = await site.evaluate(async () => {
     const c = new AbortController();
     const o = await (await fetch('/auth-options')).json();
-    const p = navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32), rpId: 'localhost' }, signal: c.signal }).then(() => 'resolved', (e) => e.name);
+    const p = navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32), rpId: 'localhost' }, signal: c.signal }).then(() => 'resolved', (e) => (e.name === 'AbortError' ? e.name : `${e.name}: ${e.message}`));
     setTimeout(() => c.abort(), 700);
     return p;
   });
@@ -203,6 +203,7 @@ ok(hooked, 'navigator.credentials is overridden in the page (MAIN world)');
 // ---------- 7. a site that requires verification gets a real one
 {
   await sleep(3200);
+  await ext.evaluate(() => chrome.storage.session.set({ verifiedAt: 0 })); // as if the vault was unlocked long ago
   let result: any;
   const win = await approvalWindow(browser, () => { void site.evaluate(() => (window as any).run('auth', { userVerification: 'required' })).then((x) => (result = x)); });
   await win.click('[data-testid=pk-approve]');

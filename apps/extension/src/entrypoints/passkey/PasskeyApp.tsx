@@ -107,7 +107,7 @@ function Choices({ view }: { view: PkView }) {
 function Body() {
   const qc = useQueryClient();
   const settings = useQuery(settingsQ);
-  useTheme(settings.data?.theme ?? 'system');
+  useTheme(settings.data?.theme);
   const q = useQuery({ queryKey: ['pk', req], queryFn: () => send<PkView>({ t: 'pkRequest', req }), retry: false });
 
   useEffect(() => startLiveSync(), []);

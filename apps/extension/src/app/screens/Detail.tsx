@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { ArrowRight, ChevronLeft, Download, ExternalLink, File as FileIcon, KeyRound, Loader2, MoreHorizontal, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from 'lucide-react';
@@ -274,6 +274,12 @@ export function DetailPane({ id, onBack }: { id: string; onBack?: () => void }) 
   const q = useQuery(cipherQ(id));
   const list = useQuery(listQ);
   const c = q.data;
+  useEffect(() => {
+    if (!onBack) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role=dialog], [role=menu]')) { e.preventDefault(); onBack(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onBack]);
   const folder = list.data?.folders.find((f) => f.id === c?.folderId)?.name;
   const org = list.data?.orgs.find((o) => o.id === c?.organizationId)?.name;
   return (

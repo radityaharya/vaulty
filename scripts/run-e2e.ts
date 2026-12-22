@@ -12,7 +12,11 @@ const skip = flag('skip');
 const cwd = new URL('../apps/extension/', import.meta.url).pathname;
 const script = (n: string) => new URL(`./${n}.ts`, import.meta.url).pathname;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { cwd, stdio: 'inherit' }).status === 0;
+const run = (cmd: string, args: string[]) => {
+  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit' });
+  if (r.status !== 0) console.log(`FAILED ${args.join(' ')}: exit ${r.status}, signal ${r.signal}${r.error ? `, ${r.error.message}` : ''}`);
+  return r.status === 0;
+};
 
 async function nextWindow() {
   const left = 30000 - (Date.now() % 30000);

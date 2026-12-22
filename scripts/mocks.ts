@@ -74,13 +74,13 @@ export function startSmtp(port = 2525) {
       },
     },
   });
-  /** The latest 6-digit code mailed to `to`, decoding quoted-printable. */
+  /** The latest 6-digit code mailed to `to`, decoding quoted-printable. Matches the sentence, as a Message-ID can hold six digits too. */
   const lastCode = (to: string) => {
     for (let i = mails.length - 1; i >= 0; i--) {
       const m = mails[i]!;
       if (!m.to.toLowerCase().includes(to.toLowerCase())) continue;
       const text = m.body.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_x, h) => String.fromCharCode(parseInt(h, 16)));
-      const hit = text.match(/(?<!\d)(\d{6})(?!\d)/);
+      const hit = text.match(/verification code is:\s*(\d{6})\b/i);
       if (hit) return hit[1]!;
     }
     return null;

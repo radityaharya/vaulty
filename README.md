@@ -18,6 +18,14 @@ bun install && bun run build
 
 Open `chrome://extensions`, turn on Developer mode, choose Load unpacked and pick `apps/extension/.output/chrome-mv3`. Or download the CI build: `gh run download -R radityaharya/vaulty -n vaulty-chrome-mv3`.
 
+### Development
+
+```sh
+bun run dev
+```
+
+Load `apps/extension/.output/chrome-mv3-dev` once, as "Vaulty Dev", and leave the command running. Changes to the popup, side panel and full tab appear as you save. Changes to the background or to scripts that run in web pages reload the extension. It only works while the command runs, and it has a login of its own. Turn the normal Vaulty off meanwhile, or both will act on every page.
+
 ## Features
 
 - Login with email and master password, and two-step verification: authenticator app, email, YubiKey OTP, Duo, security key (WebAuthn), recovery code, remember this device

@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -9,5 +9,10 @@ export function copySdkWasm(publicDir: string): void {
   const pkgDir = dirname(createRequire(import.meta.url).resolve('@bitwarden/sdk-internal/package.json'));
   const out = join(publicDir, 'sdk');
   mkdirSync(out, { recursive: true });
-  for (const f of WASM_FILES) copyFileSync(join(pkgDir, f), join(out, f));
+  for (const f of WASM_FILES) {
+    const from = join(pkgDir, f), to = join(out, f);
+    // The dev server watches this folder and reads the config again on a reload, so an unneeded copy would loop.
+    const have = statSync(to, { throwIfNoEntry: false }), want = statSync(from);
+    if (have?.size !== want.size || have.mtimeMs < want.mtimeMs) copyFileSync(from, to);
+  }
 }

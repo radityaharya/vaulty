@@ -123,6 +123,21 @@ ok(fixed.data?.repaired === 1 && (await urisInBitwarden(old.id))[0] === 'https:/
 const some = (await items()).slice(0, 4);
 await ext.evaluate((ids) => Promise.all(ids.map((i) => chrome.runtime.sendMessage({ t: 'setFavorite', id: i, favorite: true }))), some.map((i) => i.id));
 ok((await items()).filter((i) => i.favorite).length === 4, 'changes made at the same time all reach the cache');
+const staleRounds = await ext.evaluate(async (ids) => {
+  const m = (x: unknown) => chrome.runtime.sendMessage(x);
+  let stale = 0;
+  for (let n = 0; n < 20; n++) {
+    const favorite = n % 2 === 1;
+    let go = true;
+    const readers = [0, 1, 2].map(async () => { while (go) await m({ t: 'list' }); });
+    await Promise.all(ids.map((id) => m({ t: 'setFavorite', id, favorite })));
+    go = false; await Promise.all(readers);
+    const list = (await m({ t: 'list' })).data.items;
+    if (!ids.every((id) => list.find((i: any) => i.id === id)?.favorite === favorite)) stale++;
+  }
+  return stale;
+}, some.map((i) => i.id));
+ok(staleRounds === 0, 'reading the list during a change does not leave the old one behind', staleRounds);
 
 // ---------- locking
 const killWorker = async () => { const t = await browser.waitForTarget((x) => x.type() === 'service_worker'); await (await t.worker())!.close(); await sleep(400); };

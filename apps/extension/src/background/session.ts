@@ -57,6 +57,8 @@ class SessionManager {
   private keepAlive: ReturnType<typeof setInterval> | undefined;
   private keyQueue: Promise<unknown> = Promise.resolve();
   private vaultQueue: Promise<unknown> = Promise.resolve();
+  /** Goes up whenever the encrypted cache changes, so a view built from an older copy is not kept. */
+  private rev = 0;
 
   /** Lock, unlock and token changes run one at a time, so the last one asked for wins. */
   private withKeys<T>(fn: () => Promise<T>): Promise<T> {
@@ -432,7 +434,7 @@ class SessionManager {
     await setSession({ syncError: null, syncedAt: Date.now() });
     if (same && this.view) { this.view.syncedAt = Date.now(); return; }
     this.ring = null;
-    this.view = null;
+    this.invalidateView();
     await setSession({ syncedAt: Date.now(), vaultVersion: ((await getSession('vaultVersion')) ?? 0) + 1 });
     });
   }
@@ -467,7 +469,7 @@ class SessionManager {
   async getVault(): Promise<VaultView> {
     await this.restore();
     if (this.view) return this.view;
-    const epoch = this.epoch;
+    const epoch = this.epoch, rev = this.rev;
     const wire = await getLocal('sync');
     if (!wire) throw new Error('No synced vault');
     const ring = await this.keyRing(wire);
@@ -475,6 +477,7 @@ class SessionManager {
     const safe = (enc: string | null, k: Uint8Array) => { try { return enc ? decryptString(enc, k) : ''; } catch { return '[decryption failed]'; } };
     const syncedAt = (await getLocal('syncedAt')) ?? 0;
     this.assertEpoch(epoch);
+    if (rev !== this.rev) return this.getVault();
     this.view = {
       ciphers: wire.ciphers.map((c) => decryptCipher(c, ring)),
       folders: wire.folders.map((f) => ({ id: f.id, name: safe(f.name, key), revisionDate: f.revisionDate })),
@@ -488,7 +491,7 @@ class SessionManager {
     return this.view;
   }
 
-  invalidateView() { this.view = null; }
+  invalidateView() { this.view = null; this.rev++; }
 
   async getList(): Promise<ListData> {
     const v = await this.getVault();
@@ -520,7 +523,7 @@ class SessionManager {
     if (!wire) throw new Error('No synced vault');
     mutate(wire);
     await setLocal('sync', wire);
-    this.view = null;
+    this.invalidateView();
     await setSession({ vaultVersion: ((await getSession('vaultVersion')) ?? 0) + 1 });
     });
   }
